@@ -5,6 +5,7 @@ import { useAuth } from './auth/useAuth'
 import { SetupNotice } from './components/SetupNotice'
 import { isSupabaseConfigured } from './lib/supabase'
 import AdminProductsPage from './pages/AdminProductsPage'
+import AppLayout from './components/AppLayout'
 import CartPage from './pages/CartPage'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
@@ -36,7 +37,15 @@ export default function App() {
     <Route path="/cart" element={<CartPage />} />
   </Route>
 
-  {/* her admin route, keep whatever guard she used, e.g. role="admin" */}
+ 
+  <Route element={<RequireAuth />}>
+  <Route element={<AppLayout />}>
+    <Route index element={<StartPage />} />
+    <Route path="/products" element={<ProductsPage />} />
+    <Route path="/cart" element={<CartPage />} />
+  </Route>
+</Route>
+ {/* her admin route, keep whatever guard she used, e.g. role="admin" */}
 
   <Route path="*" element={<Navigate to="/" replace />} />
 </Routes>
