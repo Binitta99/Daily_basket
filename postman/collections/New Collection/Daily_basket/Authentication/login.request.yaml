@@ -1,0 +1,17 @@
+$kind: http-request
+url: https://oqplrmajwxtjykzsodqt.supabase.co/auth/v1/token?grant_type=password
+method: POST
+headers:
+  apikey: sb_publishable_ORzJ3ZUfJrob0GjL0sA1Wg_W90lLL9r
+queryParams:
+  grant_type: password
+body:
+  type: json
+  content: "{\r
+
+    \    \"email\":\"dondavisdon3@gmail.com\",\r
+
+    \    \"password\":\"password@123\"\r
+
+    }"
+order: 1000

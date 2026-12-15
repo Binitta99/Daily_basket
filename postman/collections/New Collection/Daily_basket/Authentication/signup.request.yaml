@@ -1,0 +1,19 @@
+$kind: http-request
+url: POST https://oqplrmajwxtjykzsodqt.supabase.co/auth/v1/signup
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"email\": \"priya.nair@example.com\",\r
+
+    \  \"password\": \"Test@12345\",\r
+
+    \  \"data\": {\r
+
+    \    \"full_name\": \"Priya Nair\"\r
+
+    \  }\r
+
+    }"
+order: 2000

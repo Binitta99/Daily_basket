@@ -1,0 +1,31 @@
+$kind: http-request
+url: https://oqplrmajwxtjykzsodqt.supabase.co/rest/v1/products
+method: POST
+headers:
+  apikey: sb_publishable_ORzJ3ZUfJrob0GjL0sA1Wg_W90lLL9r
+body:
+  type: json
+  content: "{\r
+
+    \  \"category_id\": \"<existing category uuid>\",\r
+
+    \  \"name\": \"Fresh Milk\",\r
+
+    \  \"description\": \"Full cream, 1 litre pouch\",\r
+
+    \  \"price\": 28.50,\r
+
+    \  \"unit\": \"1 L\",\r
+
+    \  \"stock\": 100,\r
+
+    \  \"image_url\": \"https://example.com/milk.jpg\",\r
+
+    \  \"is_active\": true\r
+
+    }"
+auth:
+  type: bearer
+  credentials:
+    token: "{{auth_secret_19z3}}"
+order: 1000
