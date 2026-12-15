@@ -1,0 +1,62 @@
+export type OrderStatus = 'placed' | 'packed' | 'out_for_delivery' | 'delivered';
+export type DeliverySlot = 'morning' | 'evening';
+export type PaymentMethod = 'cod' | 'razorpay';
+
+export interface Category {
+  id: string;
+  name: string;
+  sort_order: number;
+}
+
+export interface Product {
+  id: string;
+  category_id: string | null;
+  name: string;
+  description: string | null;
+  price: number;
+  unit: string;
+  stock: number;
+  image_url: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface CartItem {          // stored in IndexedDB (Dexie)
+  product_id: string;
+  name: string;
+  price: number;
+  unit: string;
+  image_url: string | null;
+  qty: number;
+}
+
+export interface Order {
+  id: string;
+  user_id: string | null;
+  customer_name: string;
+  phone: string;
+  address: string;
+  delivery_slot: DeliverySlot;
+  payment_method: PaymentMethod;
+  status: OrderStatus;
+  total: number;
+  created_at: string;
+}
+
+export interface OrderItem {
+  id: string;
+  order_id: string;
+  product_id: string | null;
+  product_name: string;
+  qty: number;
+  price: number;
+}
+
+export interface NewOrder {          // what checkout sends (also queued offline)
+  customer_name: string;
+  phone: string;
+  address: string;
+  delivery_slot: DeliverySlot;
+  payment_method: PaymentMethod;
+  items: { product_id: string; product_name: string; qty: number; price: number }[];
+}
