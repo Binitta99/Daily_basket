@@ -1,4 +1,5 @@
 import type { Product } from '../types'
+import AddToCartButton from './AddToCartButton'
 
 export function ProductCard({ product }: { product: Product }) {
   return (
@@ -15,6 +16,8 @@ export function ProductCard({ product }: { product: Product }) {
       <p className="mt-1 text-lg font-bold">₹{product.price}</p>
       <p className={product.stock > 0 ? 'text-sm text-leaf-700' : 'text-sm text-tomato-700'}>
         {product.stock > 0 ? 'In stock' : 'Out of stock'}
+        <AddToCartButton product={product} />
+
       </p>
     </li>
   )

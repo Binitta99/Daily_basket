@@ -5,6 +5,8 @@ import { useAuth } from './auth/useAuth'
 import { SetupNotice } from './components/SetupNotice'
 import { isSupabaseConfigured } from './lib/supabase'
 import AdminProductsPage from './pages/AdminProductsPage'
+import AppLayout from './components/AppLayout'
+import CartPage from './pages/CartPage'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import SignupPage from './pages/SignupPage'
@@ -23,25 +25,30 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
-          {/* Only for signed-out visitors */}
-          <Route element={<GuestOnly />}>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/signup" element={<SignupPage />} />
-          </Route>
+       <Routes>
+  <Route element={<GuestOnly />}>
+    <Route path="/login" element={<LoginPage />} />
+    <Route path="/signup" element={<SignupPage />} />
+  </Route>
 
-          {/* Needs a signed-in user. Add shop pages here. For admin-only pages use <RequireAuth role="admin" /> */}
-          <Route element={<RequireAuth />}>
-            <Route index element={<StartPage />} />
-            <Route path="/products" element={<ProductsPage />} />
-          </Route>
+  <Route element={<RequireAuth />}>
+    <Route index element={<HomePage />} />
+    <Route path="/products" element={<ProductsPage />} />
+    <Route path="/cart" element={<CartPage />} />
+  </Route>
 
-          <Route element={<RequireAuth role="admin" />}>
-            <Route path="/admin/products" element={<AdminProductsPage />} />
-          </Route>
+ 
+  <Route element={<RequireAuth />}>
+  <Route element={<AppLayout />}>
+    <Route index element={<StartPage />} />
+    <Route path="/products" element={<ProductsPage />} />
+    <Route path="/cart" element={<CartPage />} />
+  </Route>
+</Route>
+ {/* her admin route, keep whatever guard she used, e.g. role="admin" */}
 
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+  <Route path="*" element={<Navigate to="/" replace />} />
+</Routes>
       </AuthProvider>
     </BrowserRouter>
   )

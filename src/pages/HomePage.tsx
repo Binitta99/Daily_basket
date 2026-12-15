@@ -4,7 +4,7 @@ import { useAuth } from '../auth/useAuth'
 import { Logo } from '../components/Logo'
 import { ProductCard } from '../components/ProductCard'
 import { useCatalog } from '../lib/useCatalog'
-
+import CartButton from '../components/CartButton'
 export default function HomePage() {
   const { signOut, isAdmin } = useAuth()
   const { categories, products, loading, error } = useCatalog()
@@ -18,12 +18,15 @@ export default function HomePage() {
 
   return (
     <div className="min-h-svh bg-leaf-50">
-      <header className="flex items-center justify-between border-b border-line bg-white px-4 py-3">
-        <Logo />
-        <button type="button" onClick={() => void signOut()} className="h-11 px-3 font-semibold">
-          Log out
-        </button>
-      </header>
+
+<header className="grid grid-cols-[1fr_auto_1fr] items-center px-4 py-3">
+  <div />
+  <Logo />
+  <div className="flex items-center justify-end gap-3">
+    <CartButton />
+    <button type="button" onClick={signOut}>Log out</button>
+  </div>
+</header>
 
       <main className="mx-auto max-w-5xl space-y-6 p-4">
         {isAdmin && <Link to="/admin/products" className="btn-primary">Manage products</Link>}
@@ -37,12 +40,16 @@ export default function HomePage() {
             className="h-12 w-full rounded-xl border border-field bg-white px-4"
           />
         </form>
-
+       <div className="mb-4 flex justify-end">
+        
+          </div>
         <section className="rounded-2xl bg-forest-900 p-6 text-white">
           <p className="text-2xl font-bold">Fresh every morning</p>
           <p className="mt-1 text-white/80">Order milk and bread for your delivery slot.</p>
         </section>
+       
 
+{/* your existing hero banner below */}
         {error && <p role="alert" className="text-tomato-700">{error}</p>}
         {loading && <p>Loading…</p>}
 
