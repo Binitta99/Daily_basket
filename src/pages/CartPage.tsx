@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
-import { useCart } from '../../lib/useCart';
-import { setQty, removeItem } from '../../lib/cart';
-import QuantityStepper from '../../components/ui/QuantityStepper';
+import { useCart } from '../lib/useCart';
+import { setQty, removeItem } from '../lib/cart';
+import QuantityStepper from '../components/ui/QuantityStepper';
 
 export default function CartPage() {
   const { items, total } = useCart();
