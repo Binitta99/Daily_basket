@@ -9,6 +9,10 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'prompt',
+      workbox: {
+        // App shell + the Latin font file, so the login screen looks right offline.
+        globPatterns: ['**/*.{js,css,html,svg,png,ico}', '**/*latin-opsz-normal*.woff2'],
+      },
       manifest: {
         name: 'DailyBasket',
         short_name: 'DailyBasket',
