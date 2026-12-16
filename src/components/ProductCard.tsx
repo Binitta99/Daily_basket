@@ -14,16 +14,12 @@ export function ProductCard({ product }: { product: Product }) {
       <h3 className="mt-2 font-semibold text-ink">{product.name}</h3>
       <p className="text-sm text-ink-soft">{product.unit}</p>
       <p className="mt-1 text-lg font-bold">₹{product.price}</p>
-      <p className={product.stock > 0 ? 'text-sm text-leaf-700' : 'text-sm text-tomato-700'}>
-        {product.stock > 0 ? 'In stock' : 'Out of stock'}
-        <div className="mt-2 flex items-center justify-between gap-2">
-  <p className={product.stock > 0 ? 'text-sm text-leaf-700' : 'text-sm text-tomato-700'}>
-    {product.stock > 0 ? 'In stock' : 'Out of stock'}
-  </p>
-  <AddToCartButton product={product} />
-</div>
-
-      </p>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <p className={product.stock > 0 ? 'text-sm text-leaf-700' : 'text-sm text-tomato-700'}>
+          {product.stock > 0 ? 'In stock' : 'Out of stock'}
+        </p>
+        <AddToCartButton product={product} />
+      </div>
     </li>
   )
 }

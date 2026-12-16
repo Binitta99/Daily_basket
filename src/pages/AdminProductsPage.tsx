@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { supabase } from '../lib/supabase'
+import StockPanel from '../components/StockPanel'
 import type { Category, Product } from '../types'
 
 const control = 'h-11 w-full rounded-xl border border-field bg-white px-3'
-const empty = { name: '', category_id: '', price: '', unit: '', stock: '' }
+const empty = { name: '', category_id: '', price: '', unit: '' }
 
 export default function AdminProductsPage() {
   const { signOut } = useAuth()
@@ -16,6 +17,7 @@ export default function AdminProductsPage() {
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const [version, setVersion] = useState(0) // bump to reload the list
+  const [showStock, setShowStock] = useState(false) // show or hide the stock panel
 
   useEffect(() => {
     async function load() {
@@ -54,12 +56,13 @@ export default function AdminProductsPage() {
       image_url = supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
     }
 
+    // Stock is not sent here: new products default to 0, and stock
+    // is changed only through the Update stock panel.
     const row = {
       name: form.name.trim(),
       category_id: form.category_id,
       price: Number(form.price),
       unit: form.unit.trim(),
-      stock: Number(form.stock),
       image_url,
     }
     const query = editing
@@ -79,7 +82,7 @@ export default function AdminProductsPage() {
   function edit(p: Product) {
     setEditing(p)
     setFile(null)
-    setForm({ name: p.name, category_id: p.category_id ?? '', price: String(p.price), unit: p.unit, stock: String(p.stock) })
+    setForm({ name: p.name, category_id: p.category_id ?? '', price: String(p.price), unit: p.unit })
     window.scrollTo({ top: 0 })
   }
 
@@ -101,6 +104,13 @@ export default function AdminProductsPage() {
         <button type="button" onClick={() => void signOut()} className="link h-11">Log out</button>
         <h1 className="text-2xl font-bold">Manage products</h1>
 
+       <div className="sm:w-1/2">
+  <button type="button" onClick={() => setShowStock((s) => !s)} className="btn-primary w-full">
+    {showStock ? 'Close stock update' : 'Update stock'}
+  </button>
+</div>
+        {showStock && <StockPanel onChanged={() => setVersion((v) => v + 1)} />}
+
         <form onSubmit={save} className="grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-2">
           <input required aria-label="Name" placeholder="Name" value={form.name} onChange={set('name')} className={control} />
           <select required aria-label="Category" value={form.category_id} onChange={set('category_id')} className={control}>
@@ -109,12 +119,11 @@ export default function AdminProductsPage() {
           </select>
           <input required type="number" min="0" step="0.01" aria-label="Price" placeholder="Price (₹)" value={form.price} onChange={set('price')} className={control} />
           <input required aria-label="Unit" placeholder="Unit (500 ml, 1 kg)" value={form.unit} onChange={set('unit')} className={control} />
-          <input required type="number" min="0" step="1" aria-label="Stock" placeholder="Stock count" value={form.stock} onChange={set('stock')} className={control} />
           <input key={editing?.id ?? 'new'} type="file" accept="image/*" aria-label="Product image" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="h-11 w-full py-2" />
-          <button type="submit" disabled={saving} className="btn-primary">
-            {saving ? 'Saving…' : editing ? 'Update product' : 'Add product'}
-          </button>
-          {editing && <button type="button" onClick={reset} className="h-12 font-semibold">Cancel</button>}
+          <button type="submit" disabled={saving} className="btn-primary h-12 w-full">
+  {saving ? 'Saving…' : editing ? 'Update product' : 'Add product'}
+</button>
+{editing && <button type="button" onClick={reset} className="h-5 w-full font-semibold">Cancel</button>}
         </form>
 
         {message && <p role="status">{message}</p>}
