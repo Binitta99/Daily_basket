@@ -1,0 +1,6 @@
+$kind: http-request
+url: https://oqplrmajwxtjykzsodqt.supabase.co/rest/v1/cart_items?product_id=eq.1eda1b22-a973-434f-998f-a078f0fc8a32
+method: PATCH
+queryParams:
+  product_id: eq.1eda1b22-a973-434f-998f-a078f0fc8a32
+order: 3000

@@ -1,0 +1,15 @@
+$kind: http-request
+url: https://oqplrmajwxtjykzsodqt.supabase.co/rest/v1/cart_items?on_conflict=user_id,product_id
+method: POST
+headers:
+  apikey: sb_publishable_ORzJ3ZUfJrob0GjL0sA1Wg_W90lLL9r
+queryParams:
+  on_conflict: user_id,product_id
+body:
+  type: json
+  content: '{"product_id":"1eda1b22-a973-434f-998f-a078f0fc8a32","qty":4,"user_id":"3d9aff78-9ea6-47a1-828e-867a5ba1a9d8"}'
+auth:
+  type: bearer
+  credentials:
+    token: "{{auth_secret_0h4c}}"
+order: 1000

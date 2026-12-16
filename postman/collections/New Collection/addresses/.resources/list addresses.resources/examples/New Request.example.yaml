@@ -1,0 +1,58 @@
+$kind: http-example
+request:
+  url: https://oqplrmajwxtjykzsodqt.supabase.co/rest/v1/addresses?select=*&order=created_at.desc
+  method: GET
+  headers:
+    apikey: sb_publishable_ORzJ3ZUfJrob0GjL0sA1Wg_W90lLL9r
+    prefer: return=representation
+  queryParams:
+    select: "*"
+    order: created_at.desc
+response:
+  statusCode: 200
+  statusText: ""
+  headers:
+    :status: "200"
+    date: Tue, 15 Dec 2026 16:32:29 GMT
+    content-type: application/json; charset=utf-8
+    content-range: 0-1/*
+    cf-ray: a6a6d839b8bfd96b-CNN
+    cf-cache-status: DYNAMIC
+    content-encoding: gzip
+    content-location: /addresses?order=created_at.desc&select=%2A
+    server: cloudflare
+    strict-transport-security: max-age=31536000; includeSubDomains; preload
+    vary: Accept, Prefer, Range, Accept-Encoding
+    x-content-type-options: nosniff
+    content-profile: public
+    sb-envoy-config-version: E:2026-11-13
+    sb-gateway-version: "1"
+    sb-jwt-alg: ES256
+    sb-jwt-iss: https://oqplrmajwxtjykzsodqt.supabase.co/auth/v1
+    sb-jwt-sub: 3d9aff78-9ea6-47a1-828e-867a5ba1a9d8
+    sb-project-ref: oqplrmajwxtjykzsodqt
+    sb-request-id: 01a27a8c-6018-7c03-8487-180c82ce1bac
+    set-cookie: __cf_bm=kPJUa2GPflOZYOeCPOaSKmDXSXMCwhxLXCtIxTGjnHI-1797352349.7169428-1.0.1.1-tuJkZRaOkwxY81ZwTivJCYhzdzaCTQTyhd.yWYJ0OpvzNyDr9f0CBbv140GgR8WTJ8Jk5D5HWNd7wuSy5ubAr23dMD8nOc8JY.gldHG7ixOz6QMPfVaq5k3mVw8jkShr; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=supabase.co; Expires=Tue, 15 Dec 2026 17:02:29 GMT
+    alt-svc: h3=":443"; ma=86400
+  body:
+    type: json
+    content: |-
+      [
+        {
+          "id": "4b9830ea-766a-42b2-b8a7-045d9dcb9413",
+          "user_id": "3d9aff78-9ea6-47a1-828e-867a5ba1a9d8",
+          "full_name": "Don Davis",
+          "phone": "9876543210",
+          "address": "12 MG Road, Thrissur, 680001",
+          "created_at": "2026-12-15T16:27:31.902525+00:00"
+        },
+        {
+          "id": "26911bdf-b45f-4e0e-8184-810ca849d88f",
+          "user_id": "3d9aff78-9ea6-47a1-828e-867a5ba1a9d8",
+          "full_name": "Don Davis",
+          "phone": "9876543210",
+          "address": "12 MG Road, Thrissur, 680001",
+          "created_at": "2026-12-15T16:23:18.966361+00:00"
+        }
+      ]
+order: 1000

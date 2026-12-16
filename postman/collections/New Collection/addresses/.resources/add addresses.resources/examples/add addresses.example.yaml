@@ -1,0 +1,50 @@
+$kind: http-example
+request:
+  url: https://oqplrmajwxtjykzsodqt.supabase.co/rest/v1/addresses
+  method: POST
+  headers:
+    apikey: sb_publishable_ORzJ3ZUfJrob0GjL0sA1Wg_W90lLL9r
+    Prefer: return=representation
+  body:
+    type: json
+    content: '{ "full_name": "Don Davis", "phone": "9876543210", "address": "12 MG Road, Thrissur, 680001" }'
+response:
+  statusCode: 201
+  statusText: ""
+  headers:
+    :status: "201"
+    date: Tue, 15 Dec 2026 16:27:31 GMT
+    content-type: application/json; charset=utf-8
+    content-range: "*/*"
+    cf-ray: a6a6d0edbbb32fe1-CNN
+    cf-cache-status: DYNAMIC
+    content-encoding: gzip
+    server: cloudflare
+    strict-transport-security: max-age=31536000; includeSubDomains; preload
+    vary: Accept, Prefer, Range, Accept-Encoding
+    x-content-type-options: nosniff
+    content-profile: public
+    preference-applied: return=representation
+    sb-envoy-config-version: E:2026-11-13
+    sb-gateway-version: "1"
+    sb-jwt-alg: ES256
+    sb-jwt-iss: https://oqplrmajwxtjykzsodqt.supabase.co/auth/v1
+    sb-jwt-sub: 3d9aff78-9ea6-47a1-828e-867a5ba1a9d8
+    sb-project-ref: oqplrmajwxtjykzsodqt
+    sb-request-id: 01a27a87-d09f-7a83-a2af-270ba43204eb
+    set-cookie: __cf_bm=QpNm_paO3wSsJksNSZ.bQXDHdYCmGo9kIOnjSFKaaBo-1797352050.8410835-1.0.1.1-WDe0lpYd19HYcHsDdqvI1dgVeIOk7jo_xIz3N0oJ6OXeqaI3xTwJsdCpSsnpuWrYKTBGDJpkrbtt44tcXykvlLCHjVp5Pvu9ahs4Wxszo6OSYVl5r51JVV1M36T5yYAc; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=supabase.co; Expires=Tue, 15 Dec 2026 16:57:31 GMT
+    alt-svc: h3=":443"; ma=86400
+  body:
+    type: json
+    content: |-
+      [
+        {
+          "id": "4b9830ea-766a-42b2-b8a7-045d9dcb9413",
+          "user_id": "3d9aff78-9ea6-47a1-828e-867a5ba1a9d8",
+          "full_name": "Don Davis",
+          "phone": "9876543210",
+          "address": "12 MG Road, Thrissur, 680001",
+          "created_at": "2026-12-15T16:27:31.902525+00:00"
+        }
+      ]
+order: 1000

@@ -1,0 +1,14 @@
+$kind: http-request
+url: https://oqplrmajwxtjykzsodqt.supabase.co/rest/v1/addresses
+method: POST
+headers:
+  apikey: sb_publishable_ORzJ3ZUfJrob0GjL0sA1Wg_W90lLL9r
+body:
+  type: json
+  content: '{ "full_name": "Don Davis", "phone": "9876543210", "address": "12 MG Road, Thrissur, 680001" }'
+auth:
+  type: bearer
+  credentials:
+    token: "{{auth_secret_0btl}}"
+examples: .resources/add addresses.resources/examples
+order: 1000

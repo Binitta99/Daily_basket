@@ -1,0 +1,7 @@
+$kind: http-request
+url: /rest/v1/addresses?id=eq.<ADDRESS_ID>
+method: DELETE
+queryParams:
+  id: eq.<ADDRESS_ID>
+examples: .resources/delete.resources/examples
+order: 3000
