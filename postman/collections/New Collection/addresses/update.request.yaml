@@ -1,0 +1,7 @@
+$kind: http-request
+url: https://oqplrmajwxtjykzsodqt.supabase.co/rest/v1/addresses?id=eq.<ADDRESS_ID>
+method: PATCH
+queryParams:
+  id: eq.<ADDRESS_ID>
+examples: .resources/update.resources/examples
+order: 4000

@@ -1,0 +1,8 @@
+$kind: http-request
+url: https://oqplrmajwxtjykzsodqt.supabase.co/rest/v1/rpc/place_order
+method: POST
+headers:
+  apikey: sb_publishable_ORzJ3ZUfJrob0GjL0sA1Wg_W90lLL9r
+auth:
+  type: bearer
+order: 1000

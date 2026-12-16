@@ -1,0 +1,13 @@
+$kind: http-request
+url: https://oqplrmajwxtjykzsodqt.supabase.co/rest/v1/products?id=eq.4ec844c9-3456-4cc8-99f0-f72b3b0b2ade&apikey
+method: DELETE
+headers:
+  apikey: sb_publishable_ORzJ3ZUfJrob0GjL0sA1Wg_W90lLL9r
+queryParams:
+  id: eq.4ec844c9-3456-4cc8-99f0-f72b3b0b2ade
+  apikey: null
+auth:
+  type: bearer
+  credentials:
+    token: "{{auth_secret_0h2e}}"
+order: 4000

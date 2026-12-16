@@ -1,0 +1,10 @@
+$kind: http-request
+url: https://oqplrmajwxtjykzsodqt.supabase.co/rest/v1/products?id=eq.6dbde419-6955-4c5f-8932-d8ecf6f0e795
+method: PATCH
+headers:
+  apikey: sb_publishable_ORzJ3ZUfJrob0GjL0sA1Wg_W90lLL9r
+queryParams:
+  id: eq.6dbde419-6955-4c5f-8932-d8ecf6f0e795
+auth:
+  type: bearer
+order: 5000

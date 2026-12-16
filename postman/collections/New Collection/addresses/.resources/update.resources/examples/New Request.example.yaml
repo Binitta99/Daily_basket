@@ -1,0 +1,54 @@
+$kind: http-example
+request:
+  url: https://oqplrmajwxtjykzsodqt.supabase.co/rest/v1/addresses?id=eq.26911bdf-b45f-4e0e-8184-810ca849d88f
+  method: PATCH
+  headers:
+    apikey: sb_publishable_ORzJ3ZUfJrob0GjL0sA1Wg_W90lLL9r
+    prefer: return=representation
+  queryParams:
+    id: eq.26911bdf-b45f-4e0e-8184-810ca849d88f
+  body:
+    type: json
+    content: "{\"full_name\": \"Don Davis\",\r
+
+      \"phone\": \"1234567890\"}"
+response:
+  statusCode: 200
+  statusText: ""
+  headers:
+    :status: "200"
+    date: Tue, 15 Dec 2026 16:46:47 GMT
+    content-type: application/json; charset=utf-8
+    content-range: 0-0/*
+    cf-ray: a6a6ed22cafd3044-CNN
+    cf-cache-status: DYNAMIC
+    content-encoding: gzip
+    server: cloudflare
+    strict-transport-security: max-age=31536000; includeSubDomains; preload
+    vary: Accept, Prefer, Range, Accept-Encoding
+    x-content-type-options: nosniff
+    content-profile: public
+    preference-applied: return=representation
+    sb-envoy-config-version: E:2026-11-13
+    sb-gateway-version: "1"
+    sb-jwt-alg: ES256
+    sb-jwt-iss: https://oqplrmajwxtjykzsodqt.supabase.co/auth/v1
+    sb-jwt-sub: 3d9aff78-9ea6-47a1-828e-867a5ba1a9d8
+    sb-project-ref: oqplrmajwxtjykzsodqt
+    sb-request-id: 01a27a99-71c4-74e0-91ef-ed0c4161cc13
+    set-cookie: __cf_bm=cBsOEpNpENtoxCZRT8W.zrH7S06NhW1BGTbqrwyM.v8-1797353206.2063613-1.0.1.1-sQAFpfBYyi9fP.yiXmYEBoAz59Ny3ZqJDuUjk..cEkSExToE60xN7V6FrvDnCGMye1nCPGCgsOcZDbwwgDcRBN3cY1YxStHxchNXQYKulRt8.Sdvhxlx7SCFjzSr7qK8; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=supabase.co; Expires=Tue, 15 Dec 2026 17:16:47 GMT
+    alt-svc: h3=":443"; ma=86400
+  body:
+    type: json
+    content: |-
+      [
+        {
+          "id": "26911bdf-b45f-4e0e-8184-810ca849d88f",
+          "user_id": "3d9aff78-9ea6-47a1-828e-867a5ba1a9d8",
+          "full_name": "Don Davis",
+          "phone": "1234567890",
+          "address": "12 MG Road, Thrissur, 680001",
+          "created_at": "2026-12-15T16:23:18.966361+00:00"
+        }
+      ]
+order: 1000
