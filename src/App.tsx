@@ -44,6 +44,9 @@ export default function App() {
     <Route path="/products" element={<ProductsPage />} />
     <Route path="/cart" element={<CartPage />} />
   </Route>
+    <Route element={<RequireAuth role="admin" />}>
+            <Route path="/admin/products" element={<AdminProductsPage />} />
+          </Route>
 </Route>
  {/* her admin route, keep whatever guard she used, e.g. role="admin" */}
 

@@ -3,6 +3,7 @@ import { useAuth } from '../auth/useAuth'
 import { supabase } from '../lib/supabase'
 import type { Category, Product } from '../types'
 
+import { Logo } from '../components/Logo'
 const control = 'h-11 w-full rounded-xl border border-field bg-white px-3'
 const empty = { name: '', category_id: '', price: '', unit: '', stock: '' }
 
@@ -45,13 +46,13 @@ export default function AdminProductsPage() {
     let image_url = editing?.image_url ?? null
     if (file) {
       const path = `${crypto.randomUUID()}.${file.name.split('.').pop()}`
-      const upload = await supabase.storage.from('product-images').upload(path, file)
+      const upload = await supabase.storage.from('Daily Basket').upload(path, file)
       if (upload.error) {
         setMessage(`Image upload failed: ${upload.error.message}`)
         setSaving(false)
         return
       }
-      image_url = supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
+      image_url = supabase.storage.from('Daily Basket').getPublicUrl(path).data.publicUrl
     }
 
     const row = {
@@ -98,7 +99,14 @@ export default function AdminProductsPage() {
   return (
     <div className="min-h-svh bg-leaf-50">
       <main className="mx-auto max-w-3xl space-y-4 p-4">
-        <button type="button" onClick={() => void signOut()} className="link h-11">Log out</button>
+      <header className="grid grid-cols-[1fr_auto_1fr] items-center px-4 py-3">
+        <div />
+        <Logo />
+        <div className="flex items-center justify-end gap-3">
+         
+          <button type="button" onClick={signOut}>Log out</button>
+        </div>
+      </header>
         <h1 className="text-2xl font-bold">Manage products</h1>
 
         <form onSubmit={save} className="grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-2">
