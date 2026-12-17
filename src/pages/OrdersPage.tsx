@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { loadOrders, reorder, SLOT_LABEL, STATUS_LABEL, STATUS_STEPS, type OrderRow } from '../lib/orders'
+import { loadOrders, reorder, SLOT_LABEL, STATUS_LABEL, STATUS_STEPS, type OrderRow } from '../lib/Orders'
 import { supabase } from '../lib/supabase'
 
 export default function OrdersPage() {
