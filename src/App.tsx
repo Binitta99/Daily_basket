@@ -14,6 +14,7 @@ import {
 } from './auth/guards'
 import { useAuth } from './auth/useAuth'
 
+import AdminLayout from './components/AdminLayout'
 import AppLayout from './components/AppLayout'
 import { SetupNotice } from './components/SetupNotice'
 
@@ -80,8 +81,10 @@ export default function App() {
 
           {/* Admin pages */}
           <Route element={<RequireAuth role="admin" />}>
-            <Route path="/admin/products" element={<AdminProductsPage />} />
-            <Route path="/admin/orders" element={<AdminOrdersPage />} />
+            <Route element={<AdminLayout />}>
+              <Route path="/admin/products" element={<AdminProductsPage />} />
+              <Route path="/admin/orders" element={<AdminOrdersPage />} />
+            </Route>
           </Route>
 
           {/* Unknown routes */}

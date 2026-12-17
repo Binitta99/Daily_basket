@@ -23,11 +23,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     refresh()
   }, [refresh])
 
-  const count = items.reduce((n, i) => n + i.qty, 0)
+  // Number of different products in the cart (not the total quantity)
+  const productCount = items.length
   const total = items.reduce((sum, i) => sum + i.qty * i.price, 0)
 
   return (
-    <CartContext.Provider value={{ items, count, total, loading, refresh }}>
+    <CartContext.Provider value={{ items, productCount, total, loading, refresh }}>
       {children}
     </CartContext.Provider>
   )

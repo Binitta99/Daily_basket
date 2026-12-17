@@ -1,7 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { ProductCard } from '../components/ProductCard'
 import { useCatalog } from '../lib/useCatalog'
-import CartButton from '../components/CartButton'
 const control = 'h-11 w-full rounded-xl border border-field bg-white px-3'
 
 export default function ProductsPage() {
@@ -31,10 +30,7 @@ export default function ProductsPage() {
   return (
     <div className="min-h-svh bg-leaf-50">
       <main className="mx-auto max-w-5xl space-y-4 p-4">
-      <div className="flex items-center justify-between">
-  <Link to="/" className="link inline-flex min-h-11 items-center">← Home</Link>
-  <CartButton />
-</div>
+        <Link to="/" className="link inline-flex min-h-11 items-center">← Home</Link>
         <h1 className="text-2xl font-bold">Products</h1>
 
         <input type="search" value={q} onChange={(e) => update('q', e.target.value)} placeholder="Search products" aria-label="Search products" className={control} />

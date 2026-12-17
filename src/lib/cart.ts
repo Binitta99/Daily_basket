@@ -85,3 +85,27 @@ export async function clearCart() {
 
   if (error) throw error
 }
+
+// DELETE: remove several products at once (used after an order is placed).
+// Only the given products are removed, anything else in the cart stays.
+export async function removeFromCart(productIds: string[]) {
+  if (productIds.length === 0) return
+
+  const { error } = await supabase
+    .from('cart_items')
+    .delete()
+    .in('product_id', productIds)
+  if (error) throw error
+}
+
+// Shape one product like a cart line, so checkout can treat "Buy now" as a one-item cart
+export function toCartItem(product: Product, qty: number): CartItem {
+  return {
+    product_id: product.id,
+    name: product.name,
+    price: Number(product.price),
+    unit: product.unit,
+    image_url: product.image_url,
+    qty,
+  }
+}

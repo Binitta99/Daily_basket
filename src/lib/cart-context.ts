@@ -3,7 +3,8 @@ import type { CartItem } from '../types'
 
 export interface CartState {
   items: CartItem[]
-  count: number
+  /** Number of different products in the cart, shown on the cart icon. */
+  productCount: number
   total: number
   loading: boolean
   refresh: () => Promise<void>

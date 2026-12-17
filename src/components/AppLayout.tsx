@@ -1,16 +1,19 @@
 import { Link, Outlet } from 'react-router-dom'
+import AppHeader from './AppHeader'
 import CartButton from './CartButton'
 
+/** Layout for customer pages: header with Orders, cart and profile icon. */
 export default function AppLayout() {
   return (
     <>
-      <header className="sticky top-0 z-10 flex items-center justify-between bg-white/90 px-4 py-3 backdrop-blur">
-        <Link to="/" className="font-bold text-leaf-700">Daily Basket</Link>
-        <div className="flex items-center gap-4">
-          <Link to="/orders" className="link inline-flex h-11 items-center">Orders</Link>
-          <CartButton />
-        </div>
-      </header>
+      <AppHeader
+        nav={
+          <Link to="/orders" className="link inline-flex h-11 items-center">
+            Orders
+          </Link>
+        }
+        actions={<CartButton />}
+      />
       <Outlet />
     </>
   )

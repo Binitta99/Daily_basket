@@ -1,7 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { useAuth } from '../auth/useAuth'
-import { Logo } from '../components/Logo'
 import {
   loadAllOrders,
   updateOrderStatus,
@@ -206,8 +203,6 @@ function PaymentPanel({
 }
 
 export default function AdminOrdersPage() {
-  const { signOut } = useAuth()
-
   const [orders, setOrders] = useState<OrderRow[]>([])
   const [payments, setPayments] = useState<Record<string, PaymentRow[]>>({})
   const [loading, setLoading] = useState(true)
@@ -279,26 +274,8 @@ export default function AdminOrdersPage() {
   }
 
   return (
-    <main className="min-h-svh bg-leaf-50 p-4">
+    <main className="p-4">
       <div className="mx-auto max-w-4xl space-y-5">
-
-        <header className="flex items-center justify-between rounded-xl bg-white p-4">
-          <Logo />
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Link to="/admin/products" className="link">
-              Products
-            </Link>
-
-            <button
-              type="button"
-              onClick={signOut}
-              className="font-semibold"
-            >
-              Log out
-            </button>
-          </div>
-        </header>
 
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold">

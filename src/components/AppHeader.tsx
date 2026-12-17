@@ -1,54 +1,33 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { useAuth } from '../auth/useAuth'
 import { Logo } from './Logo'
+import ProfileMenu from './ProfileMenu'
 
-export default function AppHeader({
-  widthClass = 'max-w-5xl'
-}: {
-  widthClass?: string
-}) {
-  const { signOut } = useAuth()
+interface AppHeaderProps {
+  /** Page links shown next to the icons, for example Orders. */
+  nav?: ReactNode
+  /** Extra buttons shown before the profile icon, for example the cart. */
+  actions?: ReactNode
+}
 
+/**
+ * The one header used on every page after login.
+ * Logo on the left, profile icon on the top right.
+ */
+export default function AppHeader({ nav, actions }: AppHeaderProps) {
   return (
-    <div className={`mx-auto ${widthClass} px-4 pt-4`}>
-      <header className="flex items-center justify-between rounded-xl bg-white p-4">
-        <Logo />
+    <header className="sticky top-0 z-20 border-b border-line bg-white/90 backdrop-blur">
+      <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-2">
+        <Link to="/">
+          <Logo />
+        </Link>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Link to="/products" className="link">
-            Products
-          </Link>
-
-          <Link
-            to="/profile"
-            aria-label="Profile"
-            className="flex h-11 w-11 items-center justify-center rounded-full border border-line"
-          >
-            <svg
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" />
-            </svg>
-          </Link>
-
-          <button
-            type="button"
-            onClick={signOut}
-            className="font-semibold"
-          >
-            Log out
-          </button>
+        <div className="flex items-center gap-2 sm:gap-3">
+          {nav}
+          {actions}
+          <ProfileMenu />
         </div>
-      </header>
-    </div>
+      </div>
+    </header>
   )
 }
