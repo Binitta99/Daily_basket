@@ -60,3 +60,8 @@ export interface NewOrder {          // what checkout sends (also queued offline
   payment_method: PaymentMethod;
   items: { product_id: string; product_name: string; qty: number; price: number }[];
 }
+
+/** Router state sent to /checkout when one product is bought with "Buy now". */
+export interface CheckoutState {
+  buyNow?: Product;
+}

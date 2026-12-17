@@ -1,7 +1,8 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { clearCart } from '../lib/cart'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import QuantityStepper from '../components/ui/QuantityStepper'
+import { removeFromCart, toCartItem } from '../lib/cart'
 import {
   addAddress,
   deleteAddress,
@@ -11,6 +12,7 @@ import {
   type Address
 } from '../lib/Orders'
 import { useCart } from '../lib/useCart'
+import type { CheckoutState } from '../types'
 
 const control =
   'h-11 w-full rounded-xl border border-field bg-white px-3'
@@ -46,8 +48,18 @@ function indiaNow() {
 }
 
 export default function CheckoutPage() {
-  const { items, total } = useCart()
+  const { items: cartItems, refresh } = useCart()
   const navigate = useNavigate()
+
+  // "Buy now" sends one product here. Without it we check out the whole cart.
+  const buyNowProduct =
+    (useLocation().state as CheckoutState | null)?.buyNow ?? null
+  const [buyNowQty, setBuyNowQty] = useState(1)
+
+  const items = buyNowProduct
+    ? [toCartItem(buyNowProduct, buyNowQty)]
+    : cartItems
+  const total = items.reduce((sum, i) => sum + i.qty * i.price, 0)
 
   const [addresses, setAddresses] = useState<Address[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -166,8 +178,10 @@ export default function CheckoutPage() {
 
     setBusy(true)
 
+    let orderNo: number | null
+
     try {
-      const orderNo = await placeOrder({
+      orderNo = await placeOrder({
         addressId,
         slot,
         date,
@@ -177,16 +191,29 @@ export default function CheckoutPage() {
           qty: i.qty
         }))
       })
-
-      await clearCart()
-
-      navigate('/orders', {
-        state: { placed: true, orderNo }
-      })
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)
+      return
     }
+
+    // The order is placed. Take the bought products out of the cart and reload it
+    // so the cart icon and cart page update. "Buy now" leaves the cart alone.
+    // A problem here must never show as an order error, or the customer may order twice.
+    if (!buyNowProduct) {
+      try {
+        await removeFromCart(items.map(i => i.product_id))
+        await refresh()
+      } catch (err) {
+        console.error('Could not update the cart after ordering:', err)
+      }
+    }
+
+    // replace: Back must not return to a checkout for an order that is already placed
+    navigate('/orders', {
+      replace: true,
+      state: { placed: true, orderNo }
+    })
   }
 
   if (items.length === 0 && !busy) {
@@ -204,10 +231,10 @@ export default function CheckoutPage() {
   return (
     <main className="mx-auto max-w-xl space-y-5 p-4">
       <Link
-        to="/cart"
+        to={buyNowProduct ? '/products' : '/cart'}
         className="link inline-flex min-h-11 items-center"
       >
-        ← Cart
+        ← {buyNowProduct ? 'Products' : 'Cart'}
       </Link>
 
       <h1 className="text-2xl font-bold">Checkout</h1>
@@ -229,6 +256,17 @@ export default function CheckoutPage() {
             </li>
           ))}
         </ul>
+
+        {buyNowProduct && (
+          <div className="mt-3 flex items-center justify-between">
+            <span className="text-sm">Quantity</span>
+            <QuantityStepper
+              value={buyNowQty}
+              onChange={n => setBuyNowQty(Math.max(1, n))}
+              max={Math.min(10, buyNowProduct.stock)}
+            />
+          </div>
+        )}
 
         <p className="mt-2 flex justify-between font-bold">
           <span>Total</span>

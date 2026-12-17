@@ -25,7 +25,7 @@ export default function AddToCartButton({ product }: { product: Product }) {
   return (
     <button
       type="button"
-      className="h-11 rounded-xl bg-green-600 px-4 text-sm font-medium text-white"
+      className="h-11 w-full rounded-xl bg-green-600 px-4 text-sm font-medium text-white"
       onClick={handleClick}
     >
       Add to cart
