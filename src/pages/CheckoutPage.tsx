@@ -1,8 +1,9 @@
-
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import QuantityStepper from '../components/ui/QuantityStepper'
+import { db } from '../lib/db'
 import { removeFromCart, toCartItem } from '../lib/cart'
+import { isNetworkError, queueOrder } from '../lib/offlineQueue'
 import {
   addAddress,
   deleteAddress,
@@ -78,14 +79,28 @@ export default function CheckoutPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
+  // Load addresses from the server and save a copy for offline use.
+  // If the network fails, fall back to the saved copy.
   useEffect(() => {
     listAddresses()
-      .then(list => {
+      .then(async list => {
+        await db.addresses.clear()
+        await db.addresses.bulkPut(list)
         setAddresses(list)
         setAddressId(list[0]?.id ?? '')
         setAdding(list.length === 0)
       })
-      .catch((e: Error) => setError(e.message))
+      .catch(async (e: Error) => {
+        const saved = await db.addresses.toArray()
+        if (saved.length > 0) {
+          setAddresses(saved)
+          setAddressId(saved[0].id)
+        } else if (!navigator.onLine) {
+          setError('Connect once to save a delivery address.')
+        } else {
+          setError(e.message)
+        }
+      })
       .finally(() => setLoaded(true))
   }, [])
 
@@ -125,6 +140,7 @@ export default function CheckoutPage() {
         address: newAddress.address.trim()
       })
 
+      await db.addresses.put(saved)
       setAddresses(list => [...list, saved])
       setAddressId(saved.id)
       setAdding(false)
@@ -144,6 +160,7 @@ export default function CheckoutPage() {
 
     try {
       await deleteAddress(id)
+      await db.addresses.delete(id)
 
       const rest = addresses.filter(a => a.id !== id)
 
@@ -166,11 +183,6 @@ export default function CheckoutPage() {
 
     setError('')
 
-    if (!navigator.onLine) {
-      setError('You are offline. Connect to the internet to place your order.')
-      return
-    }
-
     if (!addressId) {
       setError('Choose a delivery address.')
       return
@@ -178,42 +190,56 @@ export default function CheckoutPage() {
 
     setBusy(true)
 
-    let orderNo: number | null
+    const payload = {
+      addressId,
+      slot,
+      date,
+      notes,
+      items: items.map(i => ({
+        product_id: i.product_id,
+        qty: i.qty
+      }))
+    }
+
+    // Save the order on this device; it is sent when the network returns
+    async function saveOffline() {
+      await queueOrder(payload, !buyNowProduct)
+      navigate('/orders', { replace: true, state: { queued: true } })
+    }
 
     try {
-      orderNo = await placeOrder({
-        addressId,
-        slot,
-        date,
-        notes,
-        items: items.map(i => ({
-          product_id: i.product_id,
-          qty: i.qty
-        }))
-      })
-    } catch (err) {
-      setError((err as Error).message)
-      setBusy(false)
-      return
-    }
-
-    // The order is placed. Take the bought products out of the cart and reload it
-    // so the cart icon and cart page update. "Buy now" leaves the cart alone.
-    // A problem here must never show as an order error, or the customer may order twice.
-    if (!buyNowProduct) {
-      try {
-        await removeFromCart(items.map(i => i.product_id))
-        await refresh()
-      } catch (err) {
-        console.error('Could not update the cart after ordering:', err)
+      if (!navigator.onLine) {
+        await saveOffline()
+        return
       }
-    }
 
-    // replace: Back must not return to a checkout for an order that is already placed
-    navigate('/orders', {
-      replace: true,
-      state: { placed: true, orderNo }
-    })
+      const orderNo = await placeOrder(payload)
+
+      // "Buy now" leaves the cart alone. A cart problem must not look like an order error.
+      if (!buyNowProduct) {
+        try {
+          await removeFromCart(items.map(i => i.product_id))
+          await refresh()
+        } catch (err) {
+          console.error('Could not update the cart after ordering:', err)
+        }
+      }
+
+      navigate('/orders', { replace: true, state: { placed: true, orderNo } })
+    } catch (err) {
+      // The connection dropped while placing the order: queue it
+      if (isNetworkError(err)) {
+        try {
+          await saveOffline()
+          return
+        } catch (queueErr) {
+          setError((queueErr as Error).message)
+        }
+      } else {
+        setError((err as Error).message)
+      }
+      setBusy(false)
+    }
   }
 
   if (items.length === 0 && !busy) {

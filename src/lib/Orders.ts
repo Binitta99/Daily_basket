@@ -89,7 +89,7 @@ export async function deleteAddress(id: string) {
   if (error) throw new Error(error.message)
 }
 
-interface PlaceOrderInput {
+export interface PlaceOrderInput {
   addressId: string
   slot: 'morning' | 'evening'
   date: string
