@@ -152,19 +152,23 @@ export default function AdminProductsPage() {
   return (
     <div className="min-h-svh bg-leaf-50">
       <main className="mx-auto max-w-3xl space-y-4 p-4">
-        <header className="flex items-center justify-between px-4 py-3">
-          <Logo />
+        <header className="flex items-center justify-between rounded-xl bg-white p-4">
+  <Logo />
 
-          <div className="flex items-center gap-3">
-            <Link to="/admin/orders" className="link">
-              Manage Orders
-            </Link>
+  <div className="flex flex-wrap items-center gap-3">
+    <Link to="/admin/orders" className="link">
+      Manage Orders
+    </Link>
 
-            <button type="button" onClick={signOut}>
-              Log out
-            </button>
-          </div>
-        </header>
+    <button
+      type="button"
+      onClick={signOut}
+      className="font-semibold"
+    >
+      Log out
+    </button>
+  </div>
+</header>
 
         <h1 className="text-2xl font-bold">Manage products</h1>
 
