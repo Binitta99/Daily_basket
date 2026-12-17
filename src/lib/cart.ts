@@ -77,3 +77,11 @@ export async function setQty(productId: string, qty: number) {
     .eq('product_id', productId)
   if (error) throw error
 }
+export async function clearCart() {
+  const { error } = await supabase
+    .from('cart_items')
+    .delete()
+    .gt('qty', 0)
+
+  if (error) throw error
+}
