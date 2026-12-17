@@ -2,6 +2,9 @@ import { db } from './db'
 import { supabase } from './supabase'
 import { removeFromCart } from './cart'
 import { placeOrder, type PlaceOrderInput } from './Orders'
+import { isNetworkError } from './network'
+
+export { isNetworkError }
 
 // Save an order on this device. fromCart = true means the bought items
 // are removed from the cart once the order is really sent.
@@ -15,11 +18,6 @@ export async function queueOrder(payload: PlaceOrderInput, fromCart = true) {
     user_id: data.session?.user.id,
   })
 }
-
-export const isNetworkError = (e: unknown) =>
-  !navigator.onLine ||
-  e instanceof TypeError ||
-  /failed to fetch|network|load failed/i.test((e as Error)?.message ?? '')
 
 let syncing = false
 

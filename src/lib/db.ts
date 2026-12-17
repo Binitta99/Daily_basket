@@ -12,12 +12,21 @@ export interface QueuedOrder {
   user_id?: string
 }
 
+/** A cart change made on this device that still has to be sent to the server. */
+export interface CartOp {
+  id?: number
+  type: 'set' | 'remove'
+  product_id: string
+  qty?: number
+}
+
 class DailyBasketDB extends Dexie {
   cart!: Table<CartItem, string>
   queuedOrders!: Table<QueuedOrder, number>
   products!: Table<Product, string>
   categories!: Table<Category, string>
   addresses!: Table<Address, string>
+  cartOps!: Table<CartOp, number>
 
   constructor() {
     super('dailybasket')
@@ -41,6 +50,15 @@ class DailyBasketDB extends Dexie {
       products: 'id, category_id',
       categories: 'id',
       addresses: 'id',
+    })
+
+    this.version(4).stores({
+      cart: 'product_id',
+      queuedOrders: '++id, created_at',
+      products: 'id, category_id',
+      categories: 'id',
+      addresses: 'id',
+      cartOps: '++id',
     })
   }
 }

@@ -44,6 +44,7 @@ export interface CartItem {          // stored in IndexedDB (Dexie)
   unit: string;
   image_url: string | null;
   qty: number;
+  updated_at?: number;   // ms timestamp, used to sort the cart (newest first)
 }
 
 export interface Order {

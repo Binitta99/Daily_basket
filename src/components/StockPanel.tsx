@@ -126,7 +126,7 @@ export default function StockPanel({ onChanged }: { onChanged: () => void }) {
             step="1"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder="Amount"
+            placeholder="Count"
             aria-label="Amount"
             className={control}
           />
