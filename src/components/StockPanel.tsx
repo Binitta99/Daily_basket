@@ -8,11 +8,9 @@ interface Movement {
   id: string
   change: number
   stock_after: number
-  reason: 'restock' | 'manual_reduce' | 'order'
+  reason: string
   created_at: string
 }
-
-const reasonLabel = { restock: 'Restock', manual_reduce: 'Reduced', order: 'Order' }
 
 // Admin tool: search a product, add or reduce its stock, and see its history.
 export default function StockPanel({ onChanged }: { onChanged: () => void }) {
@@ -64,14 +62,21 @@ export default function StockPanel({ onChanged }: { onChanged: () => void }) {
     setMessage('')
     const { data, error } = await supabase.rpc('adjust_stock', {
       p_product_id: selected.id,
-      p_amount: sign * n,
+      p_change: sign * n,
+      p_reason: sign === 1 ? 'restock' : 'reduce',
     })
     setBusy(false)
     if (error) {
       setMessage(error.message)
       return
     }
-    const newStock = data as number
+    // The function returns a table, so take the first row
+    const row = (data as { new_stock: number }[] | null)?.[0]
+    if (!row) {
+      setMessage('Stock was not updated.')
+      return
+    }
+    const newStock = row.new_stock
     setProducts((list) => list.map((p) => (p.id === selected.id ? { ...p, stock: newStock } : p)))
     setSelected({ ...selected, stock: newStock })
     setAmount('')
@@ -156,7 +161,7 @@ export default function StockPanel({ onChanged }: { onChanged: () => void }) {
                 {history.map((m) => (
                   <tr key={m.id} className="border-t border-line">
                     <td className="py-1">{new Date(m.created_at).toLocaleString()}</td>
-                    <td>{reasonLabel[m.reason]}</td>
+                    <td>{m.reason}</td>
                     <td className={m.change > 0 ? 'text-leaf-700' : 'text-tomato-700'}>
                       {m.change > 0 ? `+${m.change}` : m.change}
                     </td>

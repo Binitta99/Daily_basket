@@ -131,7 +131,7 @@ export default function AdminProductsPage() {
           <button type="submit" disabled={saving} className="btn-primary h-12 w-full">
   {saving ? 'Saving…' : editing ? 'Update product' : 'Add product'}
 </button>
-{editing && <button type="button" onClick={reset} className="h-5 w-full font-semibold">Cancel</button>}
+{editing && <button type="button" onClick={reset} className="h-12 w-full font-semibold">Cancel</button>}
         </form>
 
         {message && <p role="status">{message}</p>}

@@ -12,6 +12,7 @@ import LoginPage from './pages/LoginPage'
 import SignupPage from './pages/SignupPage'
 import ProductsPage from './pages/ProductsPage'
 import CheckoutPage from './pages/CheckoutPage'
+import AppLayout from './components/AppLayout'
 /** Sends admins to their page and shows customers the shop. */
 function StartPage() {
   const { isAdmin, profileLoading } = useAuth()
@@ -49,11 +50,6 @@ export default function App() {
             </Route>
           </Route>
 
-<<<<<<< HEAD
-          <Route element={<RequireAuth role="admin" />}>
-            <Route path="/admin/products" element={<AdminProductsPage />} />
-          </Route>
-=======
  
   <Route element={<RequireAuth />}>
   <Route element={<AppLayout />}>
@@ -66,7 +62,6 @@ export default function App() {
           </Route>
 </Route>
  {/* her admin route, keep whatever guard she used, e.g. role="admin" */}
->>>>>>> 7be790ac9bfb283112b85f7195faa914eab2ed27
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
