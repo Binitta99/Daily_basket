@@ -1,10 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
-import { useAuth } from '../auth/useAuth'
 import { supabase } from '../lib/supabase'
 import StockPanel from '../components/StockPanel'
 import type { Category, Product } from '../types'
-import { Logo } from '../components/Logo'
 
 const control =
   'h-11 w-full rounded-xl border border-field bg-white px-3'
@@ -17,8 +14,6 @@ const empty = {
 }
 
 export default function AdminProductsPage() {
-  const { signOut } = useAuth()
-
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [form, setForm] = useState(empty)
@@ -149,26 +144,8 @@ export default function AdminProductsPage() {
     }
 
   return (
-    <div className="min-h-svh bg-leaf-50">
+    <div>
       <main className="mx-auto max-w-3xl space-y-4 p-4">
-        <header className="flex items-center justify-between rounded-xl bg-white p-4">
-  <Logo />
-
-  <div className="flex flex-wrap items-center gap-3">
-    <Link to="/admin/orders" className="link">
-      Manage Orders
-    </Link>
-
-    <button
-      type="button"
-      onClick={signOut}
-      className="font-semibold"
-    >
-      Log out
-    </button>
-  </div>
-</header>
-
         <h1 className="text-2xl font-bold">Manage products</h1>
 
         <div className="sm:w-1/2">
