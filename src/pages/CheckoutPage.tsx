@@ -1,3 +1,4 @@
+
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import QuantityStepper from '../components/ui/QuantityStepper'
@@ -21,7 +22,7 @@ const control =
 const row =
   'flex min-h-11 items-center gap-3 rounded-xl border border-line bg-white px-3 py-2'
 
-/** Date and hour in India, since delivery rules use India time */
+/** Get date and hour using India time */
 function indiaNow() {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
@@ -52,15 +53,20 @@ export default function CheckoutPage() {
   const { items: cartItems, refresh } = useCart()
   const navigate = useNavigate()
 
-  // "Buy now" sends one product here. Without it we check out the whole cart.
+  // Buy Now or normal cart checkout
   const buyNowProduct =
     (useLocation().state as CheckoutState | null)?.buyNow ?? null
+
   const [buyNowQty, setBuyNowQty] = useState(1)
 
   const items = buyNowProduct
     ? [toCartItem(buyNowProduct, buyNowQty)]
     : cartItems
-  const total = items.reduce((sum, i) => sum + i.qty * i.price, 0)
+
+  const total = items.reduce(
+    (sum, i) => sum + i.qty * i.price,
+    0
+  )
 
   const [addresses, setAddresses] = useState<Address[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -74,24 +80,30 @@ export default function CheckoutPage() {
   })
 
   const [slot, setSlot] = useState<'morning' | 'evening'>('morning')
-  const [day, setDay] = useState<'today' | 'tomorrow'>('tomorrow')
+
+  // Tomorrow is selected by default
+  const [deliveryDate, setDeliveryDate] = useState(
+    () => indiaNow().tomorrow
+  )
+
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  // Load addresses from the server and save a copy for offline use.
-  // If the network fails, fall back to the saved copy.
+  // Load delivery addresses
   useEffect(() => {
     listAddresses()
       .then(async list => {
         await db.addresses.clear()
         await db.addresses.bulkPut(list)
+
         setAddresses(list)
         setAddressId(list[0]?.id ?? '')
         setAdding(list.length === 0)
       })
       .catch(async (e: Error) => {
         const saved = await db.addresses.toArray()
+
         if (saved.length > 0) {
           setAddresses(saved)
           setAddressId(saved[0].id)
@@ -106,14 +118,46 @@ export default function CheckoutPage() {
 
   const now = indiaNow()
 
+  // Same-day delivery only for evening before 3 PM
   const sameDayAllowed =
     slot === 'evening' && now.hour < 15
 
-  const date =
-    day === 'today' && sameDayAllowed
-      ? now.today
-      : now.tomorrow
+  // Selected delivery date
+  const date = deliveryDate
 
+  // Change delivery slot
+  function changeSlot(nextSlot: 'morning' | 'evening') {
+    setSlot(nextSlot)
+
+    // Morning delivery cannot be scheduled for today
+    if (nextSlot === 'morning' && deliveryDate === now.today) {
+      setDeliveryDate(now.tomorrow)
+    }
+  }
+
+  // Change calendar date
+  function changeDeliveryDate(selectedDate: string) {
+    setError('')
+
+    if (!selectedDate) return
+
+    if (selectedDate < now.today) {
+      setError('Please select a valid delivery date.')
+      return
+    }
+
+    if (selectedDate === now.today && !sameDayAllowed) {
+      setError(
+        'Today is available only for evening delivery before 3 PM.'
+      )
+      setDeliveryDate(now.tomorrow)
+      return
+    }
+
+    setDeliveryDate(selectedDate)
+  }
+
+  // Save delivery address
   async function saveAddress(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setError('')
@@ -141,6 +185,7 @@ export default function CheckoutPage() {
       })
 
       await db.addresses.put(saved)
+
       setAddresses(list => [...list, saved])
       setAddressId(saved.id)
       setAdding(false)
@@ -155,6 +200,7 @@ export default function CheckoutPage() {
     }
   }
 
+  // Delete address
   async function removeAddress(id: string) {
     setError('')
 
@@ -178,6 +224,7 @@ export default function CheckoutPage() {
     }
   }
 
+  // Place order
   async function submit() {
     if (busy) return
 
@@ -188,12 +235,34 @@ export default function CheckoutPage() {
       return
     }
 
+    // Validate delivery date
+    const current = indiaNow()
+
+    if (!deliveryDate || deliveryDate < current.today) {
+      setError('Please select a valid delivery date.')
+      return
+    }
+
+    const currentSameDayAllowed =
+      slot === 'evening' && current.hour < 15
+
+    if (
+      deliveryDate === current.today &&
+      !currentSameDayAllowed
+    ) {
+      setError(
+        'Same-day delivery is available only for evening orders before 3 PM.'
+      )
+      setDeliveryDate(current.tomorrow)
+      return
+    }
+
     setBusy(true)
 
     const payload = {
       addressId,
       slot,
-      date,
+      date: deliveryDate,
       notes,
       items: items.map(i => ({
         product_id: i.product_id,
@@ -201,10 +270,14 @@ export default function CheckoutPage() {
       }))
     }
 
-    // Save the order on this device; it is sent when the network returns
+    // Save order offline
     async function saveOffline() {
       await queueOrder(payload, !buyNowProduct)
-      navigate('/orders', { replace: true, state: { queued: true } })
+
+      navigate('/orders', {
+        replace: true,
+        state: { queued: true }
+      })
     }
 
     try {
@@ -215,19 +288,24 @@ export default function CheckoutPage() {
 
       const orderNo = await placeOrder(payload)
 
-      // "Buy now" leaves the cart alone. A cart problem must not look like an order error.
+      // Clear cart after successful order
       if (!buyNowProduct) {
         try {
           await removeFromCart(items.map(i => i.product_id))
           await refresh()
         } catch (err) {
-          console.error('Could not update the cart after ordering:', err)
+          console.error(
+            'Could not update the cart after ordering:',
+            err
+          )
         }
       }
 
-      navigate('/orders', { replace: true, state: { placed: true, orderNo } })
+      navigate('/orders', {
+        replace: true,
+        state: { placed: true, orderNo }
+      })
     } catch (err) {
-      // The connection dropped while placing the order: queue it
       if (isNetworkError(err)) {
         try {
           await saveOffline()
@@ -238,15 +316,19 @@ export default function CheckoutPage() {
       } else {
         setError((err as Error).message)
       }
+
       setBusy(false)
     }
   }
 
+  // Empty cart
   if (items.length === 0 && !busy) {
     return (
       <main className="mx-auto max-w-xl space-y-3 p-4">
         <h1 className="text-2xl font-bold">Checkout</h1>
+
         <p>Your cart is empty.</p>
+
         <Link to="/products" className="link">
           Browse products
         </Link>
@@ -256,6 +338,7 @@ export default function CheckoutPage() {
 
   return (
     <main className="mx-auto max-w-xl space-y-5 p-4">
+
       <Link
         to={buyNowProduct ? '/products' : '/cart'}
         className="link inline-flex min-h-11 items-center"
@@ -265,6 +348,7 @@ export default function CheckoutPage() {
 
       <h1 className="text-2xl font-bold">Checkout</h1>
 
+      {/* Your items */}
       <section className="rounded-2xl border border-line bg-white p-4">
         <h2 className="font-bold">Your items</h2>
 
@@ -286,6 +370,7 @@ export default function CheckoutPage() {
         {buyNowProduct && (
           <div className="mt-3 flex items-center justify-between">
             <span className="text-sm">Quantity</span>
+
             <QuantityStepper
               value={buyNowQty}
               onChange={n => setBuyNowQty(Math.max(1, n))}
@@ -300,6 +385,7 @@ export default function CheckoutPage() {
         </p>
       </section>
 
+      {/* Delivery address */}
       <section className="space-y-2">
         <h2 className="font-bold">Delivery address</h2>
 
@@ -407,6 +493,7 @@ export default function CheckoutPage() {
         )}
       </section>
 
+      {/* Delivery slot */}
       <section className="space-y-2">
         <h2 className="font-bold">Delivery slot</h2>
 
@@ -416,34 +503,47 @@ export default function CheckoutPage() {
               type="radio"
               name="slot"
               checked={slot === s}
-              onChange={() => setSlot(s)}
+              onChange={() => changeSlot(s)}
             />
+
             {SLOT_LABEL[s]}
           </label>
         ))}
 
-        <h2 className="pt-2 font-bold">Delivery day</h2>
+        {/* Calendar delivery date */}
+        <h2 className="pt-2 font-bold">Choose delivery date</h2>
 
-        <label className={row}>
-          <input
-            type="radio"
-            name="day"
-            checked={day === 'tomorrow' || !sameDayAllowed}
-            onChange={() => setDay('tomorrow')}
-          />
-          Tomorrow ({now.tomorrow})
-        </label>
+        <input
+          type="date"
+          aria-label="Choose delivery date"
+          value={deliveryDate}
+          min={sameDayAllowed ? now.today : now.tomorrow}
+          onChange={e => changeDeliveryDate(e.target.value)}
+          className={control}
+          required
+        />
 
-        <label className={`${row} ${sameDayAllowed ? '' : 'opacity-50'}`}>
-          <input
-            type="radio"
-            name="day"
-            disabled={!sameDayAllowed}
-            checked={day === 'today' && sameDayAllowed}
-            onChange={() => setDay('today')}
-          />
-          Today ({now.today})
-        </label>
+        <p className="text-sm text-ink-soft">
+          Select your preferred delivery date from the calendar.
+        </p>
+
+        <div className="rounded-xl bg-leaf-100 p-3">
+          <p className="text-sm font-semibold">
+            Selected delivery
+          </p>
+
+          <p className="text-sm">
+            {new Date(
+              `${deliveryDate}T12:00:00`
+            ).toLocaleDateString('en-IN', {
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric'
+            })}
+            {' · '}
+            {SLOT_LABEL[slot]}
+          </p>
+        </div>
 
         {!sameDayAllowed && (
           <p className="text-sm text-ink-soft">
@@ -452,6 +552,7 @@ export default function CheckoutPage() {
         )}
       </section>
 
+      {/* Delivery notes */}
       <section className="space-y-2">
         <h2 className="font-bold">Notes (optional)</h2>
 
@@ -464,6 +565,7 @@ export default function CheckoutPage() {
         />
       </section>
 
+      {/* Payment */}
       <section className="space-y-2">
         <h2 className="font-bold">Payment</h2>
 
@@ -478,12 +580,14 @@ export default function CheckoutPage() {
         </label>
       </section>
 
+      {/* Error message */}
       {error && (
         <p role="alert" className="text-tomato-700">
           {error}
         </p>
       )}
 
+      {/* Place order */}
       <button
         type="button"
         onClick={() => void submit()}
@@ -492,6 +596,7 @@ export default function CheckoutPage() {
       >
         {busy ? 'Placing order…' : `Place order · ₹${total}`}
       </button>
+
     </main>
   )
 }

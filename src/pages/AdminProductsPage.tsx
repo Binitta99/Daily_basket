@@ -147,11 +147,19 @@ export default function AdminProductsPage() {
 
     setSaving(false)
 
-    if (error || !data?.length) {
-      setMessage(error?.message ?? 'Not saved. Are you an admin?')
-      return
-    }
+   if (error || !data?.length) {
 
+  if (error?.code === '23505' &&
+      error.message.includes('products_name_key')) {
+
+    setMessage('Product already exists. Please enter a different product.')
+
+  } else {
+    setMessage(error?.message ?? 'Not saved. Are you an admin?')
+  }
+
+  return
+}
     reset()
     formElement.reset()
     setMessage('Saved.')
