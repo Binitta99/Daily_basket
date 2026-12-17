@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState ,useRef} from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import PendingOrders from '../components/PendingOrders'
 import {
@@ -14,7 +14,8 @@ import { syncQueuedOrders } from '../lib/offlineQueue'
 import { useCart } from '../lib/useCart'
 import { useAuth } from '../auth/useAuth'
 import { ORDERS_CACHE_PREFIX } from '../lib/clearUserData'
-
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from '../lib/db'
 export default function OrdersPage() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -30,6 +31,15 @@ export default function OrdersPage() {
   } | null>(null)
   const { refresh: refreshCart } = useCart()
   const { user } = useAuth()
+  // How many of this user's orders are still waiting to be sent
+const pendingCount = useLiveQuery(
+  () =>
+    db.queuedOrders
+      .toArray()
+      .then((all) => all.filter((r) => !r.user_id || r.user_id === user?.id).length),
+  [user?.id],
+  0,
+)
   const CACHE_KEY = `${ORDERS_CACHE_PREFIX}:${user?.id ?? 'none'}` // one cache per user
 
   const load = useCallback(async () => {
@@ -54,7 +64,14 @@ export default function OrdersPage() {
       setLoading(false)
     }
   }, [CACHE_KEY])
-
+// When the last waiting order is sent, reload the list and tell the user
+const prevPending = useRef(0)
+useEffect(() => {
+  if (prevPending.current > 0 && pendingCount === 0) {
+    void load().then(() => setNotice('Your saved order was placed.'))
+  }
+  prevPending.current = pendingCount
+}, [pendingCount, load])
   useEffect(() => {
     void load()
     // When the network returns: send queued orders first, then refresh the list
@@ -104,11 +121,7 @@ export default function OrdersPage() {
           Order placed{state.orderNo ? ` (#${state.orderNo})` : ''}. Thank you!
         </p>
       )}
-      {state?.queued && (
-        <p role="status" className="rounded-xl bg-amber-100 p-3">
-          Saved on this phone. It will be sent when you are back online.
-        </p>
-      )}
+    
       {notice && <p role="status" className="text-sm text-ink-soft">{notice}</p>}
 
       {reorderInfo && (
