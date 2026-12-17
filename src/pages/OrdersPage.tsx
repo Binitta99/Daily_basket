@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState ,useRef} from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import ConfirmDialog from '../components/ConfirmDialog'
+import PaymentBadge from '../components/PaymentBadge'
 import PendingOrders from '../components/PendingOrders'
 import {
   loadOrders,
@@ -11,6 +13,13 @@ import {
   type ReorderResult,
 } from '../lib/Orders'
 import { syncQueuedOrders } from '../lib/offlineQueue'
+import {
+  cancelConfirmText,
+  cancelOrder,
+  cancelPaidOrder,
+  isPaidOnline,
+  refundMessage
+} from '../lib/Payments'
 import { useCart } from '../lib/useCart'
 import { useAuth } from '../auth/useAuth'
 import { ORDERS_CACHE_PREFIX } from '../lib/clearUserData'
@@ -29,6 +38,9 @@ export default function OrdersPage() {
     orderNo: number | null
     result: ReorderResult
   } | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<OrderRow | null>(null)
+  const [cancelling, setCancelling] = useState(false)
+  const [cancelMsg, setCancelMsg] = useState('')
   const { refresh: refreshCart } = useCart()
   const { user } = useAuth()
   // How many of this user's orders are still waiting to be sent
@@ -109,6 +121,35 @@ useEffect(() => {
     }
   }
 
+  // One handler for every cancel: paid online orders go through the refund function
+  async function onCancel() {
+    const order = cancelTarget
+    if (!order || cancelling) return
+    setCancelling(true)
+    setCancelMsg('')
+    setNotice('')
+    try {
+      let message = 'Order cancelled.'
+      if (isPaidOnline(order)) {
+        const { refund } = await cancelPaidOrder({
+          order_id: order.id,
+          reason: 'Cancelled by customer'
+        })
+        message = refundMessage(refund.started ? 'started' : 'queued', refund.amount_paise)
+      } else {
+        await cancelOrder(order.id, 'Cancelled by customer')
+      }
+      setCancelTarget(null)
+      await load()
+      setCancelMsg(message)
+    } catch (e) {
+      setCancelTarget(null)
+      setNotice(navigator.onLine ? (e as Error).message : 'Cancelling needs an internet connection.')
+    } finally {
+      setCancelling(false)
+    }
+  }
+
   return (
     <main className="mx-auto max-w-xl space-y-4 p-4">
       <Link to="/products" className="link inline-flex min-h-11 items-center">
@@ -122,6 +163,9 @@ useEffect(() => {
         </p>
       )}
     
+      {cancelMsg && (
+        <p role="status" className="rounded-xl bg-leaf-100 p-3">{cancelMsg}</p>
+      )}
       {notice && <p role="status" className="text-sm text-ink-soft">{notice}</p>}
 
       {reorderInfo && (
@@ -164,7 +208,7 @@ useEffect(() => {
         </section>
       )}
 
-      <PendingOrders />
+      <PendingOrders onOrderAppeared={() => void load()} />
 
       {loading && <p>Loading…</p>}
       {!loading && orders.length === 0 && <p>No orders yet.</p>}
@@ -186,7 +230,10 @@ useEffect(() => {
                 {o.delivery_slot ? ` · ${SLOT_LABEL[o.delivery_slot]}` : ''}
               </p>
 
-              <p className="font-semibold">Status: {STATUS_LABEL[o.status]}</p>
+              <p className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">Status: {STATUS_LABEL[o.status]}</span>
+                <PaymentBadge method={o.payment_method} status={o.payment_status} />
+              </p>
               {!cancelled && (
               <ol className="flex gap-1 text-xs" aria-label="Order progress">
                 {STATUS_STEPS.map((s, i) => (
@@ -219,10 +266,35 @@ useEffect(() => {
               >
                 {busyId === o.id ? 'Adding…' : 'Reorder'}
               </button>
+
+              {o.status === 'placed' && (
+                <button
+                  type="button"
+                  onClick={() => setCancelTarget(o)}
+                  className="h-11 w-full rounded-xl border border-field font-semibold text-tomato-700"
+                >
+                  Cancel order
+                </button>
+              )}
             </li>
           )
         })}
       </ul>
+
+      <ConfirmDialog
+        open={cancelTarget !== null}
+        title={`Cancel order${cancelTarget?.order_no ? ` #${cancelTarget.order_no}` : ''}?`}
+        message={
+          cancelTarget
+            ? cancelConfirmText(isPaidOnline(cancelTarget), Number(cancelTarget.total))
+            : ''
+        }
+        confirmLabel="Cancel order"
+        danger
+        busy={cancelling}
+        onConfirm={() => void onCancel()}
+        onCancel={() => setCancelTarget(null)}
+      />
     </main>
   )
 }

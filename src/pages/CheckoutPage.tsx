@@ -1,9 +1,11 @@
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import PaymentOverlay, { type PayPhase } from '../components/PaymentOverlay'
 import QuantityStepper from '../components/ui/QuantityStepper'
+import { useAuth } from '../auth/useAuth'
 import { db } from '../lib/db'
-import { removeFromCart, toCartItem } from '../lib/cart'
+import { flushCartOps, removeFromCart, toCartItem } from '../lib/cart'
 import { isNetworkError, queueOrder } from '../lib/offlineQueue'
 import {
   addAddress,
@@ -13,11 +15,36 @@ import {
   SLOT_LABEL,
   type Address
 } from '../lib/Orders'
+import {
+  cancelCheckoutSession,
+  createRazorpayOrder,
+  PAY_TEXT,
+  refundMessage,
+  verifyRazorpayPayment
+} from '../lib/Payments'
+import { loadRazorpay, openRazorpayCheckout } from '../lib/razorpay'
 import { useCart } from '../lib/useCart'
-import type { CheckoutState } from '../types'
+import { useOnlineStatus } from '../lib/useOnlineStatus'
+import type { CheckoutState, PaymentMethod } from '../types'
+import type {
+  CreateRazorpayOrderResponse,
+  RazorpayInstance,
+  RazorpaySuccessResponse
+} from '../types/payments'
 
 const control =
   'h-11 w-full rounded-xl border border-field bg-white px-3'
+
+/** An online payment in progress: the overlay shows this. */
+interface OnlinePay {
+  session: CreateRazorpayOrderResponse
+  phase: PayPhase
+  modalOpen: boolean
+  reason?: string
+  message?: string
+  cancelling?: boolean
+  cancelError?: string
+}
 
 const row =
   'flex min-h-11 items-center gap-3 rounded-xl border border-line bg-white px-3 py-2'
@@ -89,6 +116,22 @@ export default function CheckoutPage() {
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // Payment method (Razorpay needs internet and the checkout.js script)
+  const { user } = useAuth()
+  const online = useOnlineStatus()
+  const [method, setMethod] = useState<PaymentMethod>('cod')
+  const [scriptFailed, setScriptFailed] = useState(false)
+  const [pay, setPay] = useState<OnlinePay | null>(null)
+  const payLock = useRef(false) // blocks double taps before state updates
+  const rzpRef = useRef<RazorpayInstance | null>(null)
+  const sessionRef = useRef('') // session the callbacks may still act on
+
+  // Connection dropped: fall back to cash on delivery
+  if (!online && method === 'razorpay') setMethod('cod')
+
+  // Closing the page closes the Razorpay window
+  useEffect(() => () => rzpRef.current?.close(), [])
 
   // Load delivery addresses
   useEffect(() => {
@@ -254,6 +297,11 @@ export default function CheckoutPage() {
       return
     }
 
+    if (method === 'razorpay') {
+      void placeOnlineOrder()
+      return
+    }
+
     setBusy(true)
 
     const payload = {
@@ -318,6 +366,146 @@ export default function CheckoutPage() {
     }
   }
 
+  function chooseMethod(next: PaymentMethod) {
+    setMethod(next)
+    setError('')
+    setScriptFailed(false)
+    // The Razorpay script is requested only now, when the customer picks it
+    if (next === 'razorpay') loadRazorpay().catch(() => setScriptFailed(true))
+  }
+
+  // Opens (or re-opens) the Razorpay window for an existing session
+  async function openPayment(session: CreateRazorpayOrderResponse) {
+    const address = addresses.find(a => a.id === addressId)
+    const id = session.session_id
+    const isCurrent = () => sessionRef.current === id
+
+    const update = (patch: Partial<OnlinePay>) =>
+      setPay(p => (p && p.session.session_id === id ? { ...p, ...patch } : p))
+
+    update({ modalOpen: true, reason: undefined }) // hides "reopen" at once: no double windows
+
+    try {
+      rzpRef.current = await openRazorpayCheckout({
+        keyId: session.key_id,
+        razorpayOrderId: session.razorpay_order_id,
+        amountPaise: session.amount_paise,
+        prefill: {
+          name: address?.full_name,
+          contact: address?.phone,
+          email: user?.email ?? undefined
+        },
+        onSuccess: r => {
+          if (isCurrent()) void confirmPayment(session, r)
+        },
+        onFailed: reason => {
+          if (isCurrent()) update({ reason })
+        },
+        onDismiss: () => {
+          if (isCurrent()) update({ modalOpen: false })
+        }
+      })
+    } catch {
+      update({ modalOpen: false })
+      setScriptFailed(true)
+    }
+  }
+
+  // Payment taken: ask the server to turn the session into an order
+  async function confirmPayment(
+    session: CreateRazorpayOrderResponse,
+    r: RazorpaySuccessResponse
+  ) {
+    setPay(p => (p ? { ...p, phase: 'confirming', modalOpen: false, reason: undefined } : p))
+
+    try {
+      const res = await verifyRazorpayPayment({
+        session_id: session.session_id,
+        razorpay_order_id: r.razorpay_order_id,
+        razorpay_payment_id: r.razorpay_payment_id,
+        razorpay_signature: r.razorpay_signature
+      })
+
+      if (res.status === 'completed') {
+        // the server removed only the ordered items from the cart
+        if (!buyNowProduct) await refresh()
+        navigate('/orders', {
+          replace: true,
+          state: { placed: true, orderNo: res.order_no ?? null }
+        })
+      } else if (res.status === 'refund_needed') {
+        sessionRef.current = ''
+        setPay(p => (p ? { ...p, phase: 'refund', message: refundMessage('sold_out') } : p))
+      } else {
+        navigate('/orders', { replace: true }) // the Orders banner tracks it
+      }
+    } catch {
+      // Money may already be taken: never show an error, Orders tracks it
+      navigate('/orders', { replace: true })
+    }
+  }
+
+  // Cart and Buy now share this path; only `source` differs
+  async function placeOnlineOrder() {
+    if (payLock.current) return
+    payLock.current = true
+    setBusy(true)
+
+    try {
+      await loadRazorpay() // no server work if the script cannot load
+    } catch {
+      setScriptFailed(true)
+      payLock.current = false
+      setBusy(false)
+      return
+    }
+
+    try {
+      // The server reads the cart from the database: send waiting offline edits first
+      if (!buyNowProduct) await flushCartOps()
+
+      const session = await createRazorpayOrder({
+        source: buyNowProduct ? 'buy_now' : 'cart',
+        address_id: addressId,
+        delivery_slot: slot,
+        delivery_date: deliveryDate,
+        notes: notes.trim() || undefined,
+        ...(buyNowProduct
+          ? { product_id: buyNowProduct.id, qty: buyNowQty }
+          : { cart_product_ids: items.map(i => i.product_id) })
+      })
+
+      sessionRef.current = session.session_id
+      setPay({ session, phase: 'waiting', modalOpen: false })
+      await openPayment(session)
+    } catch (err) {
+      setError(isNetworkError(err) ? PAY_TEXT.offlineHint : (err as Error).message)
+      payLock.current = false
+      setBusy(false)
+    }
+  }
+
+  // Cancel while waiting: expire the session, nothing else exists yet
+  async function cancelPayment() {
+    if (!pay || pay.cancelling) return
+    const id = pay.session.session_id
+    setPay({ ...pay, cancelling: true, cancelError: undefined })
+
+    try {
+      await cancelCheckoutSession(id)
+    } catch {
+      setPay(p => (p ? { ...p, cancelling: false, cancelError: PAY_TEXT.cancelFailed } : p))
+      return
+    }
+
+    sessionRef.current = ''
+    rzpRef.current?.close()
+    rzpRef.current = null
+    setPay(null)
+    payLock.current = false
+    setBusy(false)
+  }
+
   // Empty cart
   if (items.length === 0 && !busy) {
     return (
@@ -333,8 +521,11 @@ export default function CheckoutPage() {
     )
   }
 
+  const payNow = method === 'razorpay'
+
   return (
-    <main className="mx-auto max-w-xl space-y-5 p-4">
+    <>
+    <main inert={pay !== null} className="mx-auto max-w-xl space-y-5 p-4">
 
       <Link
         to={buyNowProduct ? '/products' : '/cart'}
@@ -567,14 +758,45 @@ export default function CheckoutPage() {
         <h2 className="font-bold">Payment</h2>
 
         <label className={row}>
-          <input type="radio" name="pay" checked readOnly />
-          Cash on Delivery
+          <input
+            type="radio"
+            name="pay"
+            checked={method === 'cod'}
+            onChange={() => chooseMethod('cod')}
+          />
+          {PAY_TEXT.codLabel}
         </label>
 
-        <label className={`${row} opacity-50`}>
-          <input type="radio" name="pay" disabled />
-          Razorpay (test mode, coming soon)
+        <label className={`${row} ${online ? '' : 'opacity-50'}`}>
+          <input
+            type="radio"
+            name="pay"
+            checked={method === 'razorpay'}
+            disabled={!online}
+            onChange={() => chooseMethod('razorpay')}
+            aria-describedby={online ? undefined : 'pay-offline'}
+          />
+          {PAY_TEXT.razorpayLabel}
         </label>
+
+        {!online && (
+          <p id="pay-offline" className="text-sm text-ink-soft">
+            {PAY_TEXT.offlineHint}
+          </p>
+        )}
+
+        {scriptFailed && payNow && (
+          <div role="alert" className="space-y-1 text-sm text-tomato-700">
+            <p>{PAY_TEXT.loadFailed}</p>
+            <button
+              type="button"
+              onClick={() => chooseMethod('cod')}
+              className="link font-semibold"
+            >
+              {PAY_TEXT.useCod}
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Error message */}
@@ -591,9 +813,25 @@ export default function CheckoutPage() {
         disabled={busy || !loaded}
         className="btn-primary"
       >
-        {busy ? 'Placing order…' : `Place order · ₹${total}`}
+        {busy
+          ? payNow ? PAY_TEXT.starting : 'Placing order…'
+          : payNow ? PAY_TEXT.payButton(total) : `Place order · ₹${total}`}
       </button>
 
     </main>
+
+    {pay && (
+      <PaymentOverlay
+        phase={pay.phase}
+        modalOpen={pay.modalOpen}
+        reason={pay.reason}
+        message={pay.message}
+        cancelling={pay.cancelling}
+        cancelError={pay.cancelError}
+        onReopen={() => void openPayment(pay.session)}
+        onCancel={() => void cancelPayment()}
+      />
+    )}
+    </>
   )
 }
