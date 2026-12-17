@@ -122,9 +122,6 @@ export default function CheckoutPage() {
   const sameDayAllowed =
     slot === 'evening' && now.hour < 15
 
-  // Selected delivery date
-  const date = deliveryDate
-
   // Change delivery slot
   function changeSlot(nextSlot: 'morning' | 'evening') {
     setSlot(nextSlot)
