@@ -1,9 +1,17 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
+import { useAuth } from '../auth/useAuth'
 import { discardQueuedOrder, retryQueuedOrder } from '../lib/offlineQueue'
 
 export default function PendingOrders() {
-  const rows = useLiveQuery(() => db.queuedOrders.toArray(), [], [])
+  const { user } = useAuth()
+  const uid = user?.id
+  // only this user's queued orders (older rows without an owner are still shown)
+  const rows = useLiveQuery(
+    () => db.queuedOrders.toArray().then((all) => all.filter((r) => !r.user_id || r.user_id === uid)),
+    [uid],
+    [],
+  )
   if (rows.length === 0) return null
   return (
     <section className="space-y-2">

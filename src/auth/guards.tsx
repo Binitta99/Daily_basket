@@ -24,15 +24,26 @@ export function RequireAuth({ role }: { role?: Role }) {
   return <Outlet />
 }
 
-/** Wrap login and signup. Signed-in users are sent back to where they came from, or home. */
+/**
+ * Wrap login and signup. Signed-in users are sent to the right place for THEIR role:
+ *  - admins -> /admin/...   - customers -> never an /admin page
+ * The saved "from" page is only used when that role is allowed to open it, so a
+ * customer who logs in right after an admin logged out is not sent to the admin page.
+ */
 export function GuestOnly() {
-  const { user, loading } = useAuth()
+  const { user, isAdmin, loading, profileLoading } = useAuth()
   const location = useLocation()
 
   if (loading) return <FullScreenLoader />
   if (user) {
-    const from = (location.state as LocationState | null)?.from?.pathname ?? '/'
-    return <Navigate to={from} replace />
+    // wait for the role, otherwise we could redirect before we know who this is
+    if (profileLoading) return <FullScreenLoader />
+
+    const from = (location.state as LocationState | null)?.from?.pathname
+    const isAdminPath = from?.startsWith('/admin') ?? false
+    const allowed = from && from !== '/login' && from !== '/signup' && isAdminPath === isAdmin
+
+    return <Navigate to={allowed ? from : isAdmin ? '/admin/products' : '/'} replace />
   }
   return <Outlet />
 }

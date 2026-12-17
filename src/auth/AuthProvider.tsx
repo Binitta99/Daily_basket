@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { clearUserData } from '../lib/clearUserData'
 import { AuthContext } from './auth-context'
 import { friendlyAuthError } from './errors'
 import type {
@@ -25,7 +26,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 1. Keep `session` in sync with Supabase (login, logout, token refresh, email-link sign-in).
   //    Don't await other Supabase calls inside this callback, it can deadlock the client.
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      // Session ended (logout, expiry, logout in another tab): wipe this user's saved data
+      if (event === 'SIGNED_OUT') clearUserData()
       setSession(next)
       setLoading(false)
     })
@@ -91,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     // "local" ends this device's session only, and still works with no network.
+    clearUserData()
     await supabase.auth.signOut({ scope: 'local' })
   }, [])
 

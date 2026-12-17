@@ -1,11 +1,9 @@
-import { addToCart } from './cart'
 import { supabase } from './supabase'
 import type { PaymentStatus } from './Payments'
 import type {
   Order,
   OrderItem,
-  OrderStatus,
-  Product
+  OrderStatus
 } from '../types'
 
 export interface Address {
@@ -32,9 +30,11 @@ export const STATUS_STEPS: OrderStatus[] = [
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   placed: 'Placed',
+  confirmed: 'Confirmed',
   packed: 'Packed',
   out_for_delivery: 'Out for delivery',
-  delivered: 'Delivered'
+  delivered: 'Delivered',
+  cancelled: 'Cancelled'
 }
 
 export const SLOT_LABEL = {
@@ -164,49 +164,80 @@ export async function updateOrderStatus(
   }
 }
 
-// CUSTOMER: Reorder previous products
-export async function reorder(
-  order: OrderRow
-): Promise<{ added: number; skipped: string[] }> {
-  const ids = order.order_items.flatMap(item =>
-    item.product_id ? [item.product_id] : []
-  )
+export type ReorderStatus =
+  | 'added'
+  | 'reduced'
+  | 'out_of_stock'
+  | 'unavailable'
 
-  const { data, error } = await supabase
-    .from('products')
-    .select('*')
-    .in('id', ids)
-    .eq('is_active', true)
+export interface ReorderLine {
+  product_id: string | null
+  name: string
+  unit: string | null
+  requested: number
+  added: number
+  cartQty: number
+  status: ReorderStatus
+  oldPrice: number
+  newPrice: number | null
+  priceChanged: boolean
+}
+
+export interface ReorderResult {
+  lines: ReorderLine[]
+  /** products put into the cart (fully or partly) */
+  added: number
+  /** true when everything went in exactly as before */
+  clean: boolean
+}
+
+interface ReorderRpcRow {
+  ret_product_id: string | null
+  ret_product_name: string
+  ret_unit: string | null
+  ret_requested: number
+  ret_added: number
+  ret_cart_qty: number
+  ret_status: ReorderStatus
+  ret_old_price: number | string
+  ret_new_price: number | string | null
+}
+
+// CUSTOMER: Reorder - the database copies the order into the cart in one call
+export async function reorder(orderId: string): Promise<ReorderResult> {
+  const { data, error } = await supabase.rpc('reorder_to_cart', {
+    p_order_id: orderId
+  })
 
   if (error) throw new Error(error.message)
 
-  const byId = new Map(
-    ((data ?? []) as Product[]).map(product => [
-      product.id,
-      product
-    ])
+  const lines: ReorderLine[] = ((data ?? []) as ReorderRpcRow[]).map(r => {
+    const oldPrice = Number(r.ret_old_price)
+    const newPrice = r.ret_new_price === null ? null : Number(r.ret_new_price)
+
+    return {
+      product_id: r.ret_product_id,
+      name: r.ret_product_name,
+      unit: r.ret_unit,
+      requested: r.ret_requested,
+      added: r.ret_added,
+      cartQty: r.ret_cart_qty,
+      status: r.ret_status,
+      oldPrice,
+      newPrice,
+      priceChanged: newPrice !== null && newPrice !== oldPrice
+    }
+  })
+
+  const inCart = lines.filter(
+    l => l.status === 'added' || l.status === 'reduced'
   )
 
-  let added = 0
-  const skipped: string[] = []
-
-  for (const item of order.order_items) {
-    const product = item.product_id
-      ? byId.get(item.product_id)
-      : undefined
-
-    if (!product || product.stock <= 0) {
-      skipped.push(item.product_name)
-      continue
-    }
-
-    await addToCart(
-      product,
-      Math.min(item.qty, product.stock)
-    )
-
-    added += 1
+  return {
+    lines,
+    added: inCart.length,
+    clean:
+      lines.length > 0 &&
+      lines.every(l => l.status === 'added' && !l.priceChanged)
   }
-
-  return { added, skipped }
 }

@@ -8,10 +8,12 @@ import {
   STATUS_LABEL,
   STATUS_STEPS,
   type OrderRow,
+  type ReorderResult,
 } from '../lib/Orders'
 import { syncQueuedOrders } from '../lib/offlineQueue'
-
-const CACHE_KEY = 'orders-cache'
+import { useCart } from '../lib/useCart'
+import { useAuth } from '../auth/useAuth'
+import { ORDERS_CACHE_PREFIX } from '../lib/clearUserData'
 
 export default function OrdersPage() {
   const location = useLocation()
@@ -22,6 +24,13 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
   const [busyId, setBusyId] = useState('')
+  const [reorderInfo, setReorderInfo] = useState<{
+    orderNo: number | null
+    result: ReorderResult
+  } | null>(null)
+  const { refresh: refreshCart } = useCart()
+  const { user } = useAuth()
+  const CACHE_KEY = `${ORDERS_CACHE_PREFIX}:${user?.id ?? 'none'}` // one cache per user
 
   const load = useCallback(async () => {
     try {
@@ -44,7 +53,7 @@ export default function OrdersPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [CACHE_KEY])
 
   useEffect(() => {
     void load()
@@ -58,12 +67,24 @@ export default function OrdersPage() {
 
   async function onReorder(order: OrderRow) {
     setBusyId(order.id)
+    setReorderInfo(null)
+    setNotice('')
     try {
-      const { added, skipped } = await reorder(order)
-      if (skipped.length > 0) {
-        setNotice(`Added ${added}. Not available: ${skipped.join(', ')}.`)
+      const result = await reorder(order.id)
+      await refreshCart() // so the cart page shows the new items
+
+      if (result.added === 0) {
+        setReorderInfo({ orderNo: order.order_no, result })
+        return
       }
-      if (added > 0) navigate('/cart')
+      // everything went in unchanged: go straight to the cart
+      if (result.clean) {
+        navigate('/cart')
+        return
+      }
+      // something changed (stock, price, unavailable): show it first
+      setReorderInfo({ orderNo: order.order_no, result })
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) {
       setNotice(navigator.onLine ? (e as Error).message : 'Reorder needs an internet connection.')
     } finally {
@@ -90,6 +111,46 @@ export default function OrdersPage() {
       )}
       {notice && <p role="status" className="text-sm text-ink-soft">{notice}</p>}
 
+      {reorderInfo && (
+        <section
+          role="status"
+          className="space-y-2 rounded-2xl border border-line bg-amber-50 p-4 text-sm"
+        >
+          <p className="font-bold">
+            {reorderInfo.result.added > 0
+              ? `Reorder of #${reorderInfo.orderNo ?? ''}: ${reorderInfo.result.added} item(s) added to your cart`
+              : `Reorder of #${reorderInfo.orderNo ?? ''}: nothing could be added`}
+          </p>
+          <ul className="space-y-1">
+            {reorderInfo.result.lines.map((l, idx) => (
+              <li key={l.product_id ?? idx}>
+                <span className="font-semibold">{l.name}</span>
+                {l.status === 'added' && ` – added ${l.added}`}
+                {l.status === 'reduced' &&
+                  ` – only ${l.cartQty} in your cart (wanted ${l.requested}; limited by stock or max per order)`}
+                {l.status === 'out_of_stock' && ' – out of stock right now'}
+                {l.status === 'unavailable' && ' – no longer available'}
+                {l.priceChanged && l.newPrice !== null && (
+                  <span className="text-tomato-700">
+                    {' '}· price changed ₹{l.oldPrice} → ₹{l.newPrice}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="flex gap-4 pt-1">
+            {reorderInfo.result.added > 0 && (
+              <Link to="/cart" className="link font-semibold">
+                Go to cart
+              </Link>
+            )}
+            <button type="button" className="link" onClick={() => setReorderInfo(null)}>
+              Dismiss
+            </button>
+          </div>
+        </section>
+      )}
+
       <PendingOrders />
 
       {loading && <p>Loading…</p>}
@@ -97,7 +158,9 @@ export default function OrdersPage() {
 
       <ul className="space-y-3">
         {orders.map((o) => {
-          const step = STATUS_STEPS.indexOf(o.status)
+          const cancelled = o.status === 'cancelled'
+          // "confirmed" sits between placed and packed on the progress bar
+          const step = STATUS_STEPS.indexOf(o.status === 'confirmed' ? 'placed' : o.status)
           return (
             <li key={o.id} className="space-y-2 rounded-2xl border border-line bg-white p-4">
               <div className="flex justify-between">
@@ -111,6 +174,7 @@ export default function OrdersPage() {
               </p>
 
               <p className="font-semibold">Status: {STATUS_LABEL[o.status]}</p>
+              {!cancelled && (
               <ol className="flex gap-1 text-xs" aria-label="Order progress">
                 {STATUS_STEPS.map((s, i) => (
                   <li
@@ -123,6 +187,7 @@ export default function OrdersPage() {
                   </li>
                 ))}
               </ol>
+              )}
 
               <ul className="text-sm">
                 {o.order_items.map((i) => (

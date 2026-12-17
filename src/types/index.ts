@@ -1,4 +1,10 @@
-export type OrderStatus = 'placed' | 'packed' | 'out_for_delivery' | 'delivered';
+export type OrderStatus =
+  | 'placed'
+  | 'confirmed'
+  | 'packed'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'cancelled';
 export type DeliverySlot = 'morning' | 'evening';
 export type PaymentMethod = 'cod' | 'razorpay';
 
@@ -60,6 +66,7 @@ export interface OrderItem {
   product_name: string;
   qty: number;
   price: number;
+  unit?: string | null;
 }
 
 export interface NewOrder {          // what checkout sends (also queued offline)

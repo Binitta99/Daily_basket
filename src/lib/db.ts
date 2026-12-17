@@ -8,6 +8,8 @@ export interface QueuedOrder {
   created_at: number
   error?: string
   fromCart?: boolean
+  /** owner of the order: queued orders are only sent / shown for this user */
+  user_id?: string
 }
 
 class DailyBasketDB extends Dexie {
