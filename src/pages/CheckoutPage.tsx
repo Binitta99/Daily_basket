@@ -1,6 +1,6 @@
-
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import AppHeader from '../components/AppHeader'
 import { clearCart } from '../lib/cart'
 import {
   addAddress,
@@ -178,7 +178,11 @@ export default function CheckoutPage() {
         }))
       })
 
-      await clearCart()
+      try {
+        await clearCart()
+      } catch {
+        // the order is saved; a leftover cart is better than a duplicate order
+      }
 
       navigate('/orders', {
         state: { placed: true, orderNo }
@@ -191,243 +195,251 @@ export default function CheckoutPage() {
 
   if (items.length === 0 && !busy) {
     return (
-      <main className="mx-auto max-w-xl space-y-3 p-4">
-        <h1 className="text-2xl font-bold">Checkout</h1>
-        <p>Your cart is empty.</p>
-        <Link to="/products" className="link">
-          Browse products
-        </Link>
-      </main>
+      <>
+        <AppHeader widthClass="max-w-xl" />
+
+        <main className="mx-auto max-w-xl space-y-3 p-4">
+          <h1 className="text-2xl font-bold">Checkout</h1>
+          <p>Your cart is empty.</p>
+          <Link to="/products" className="link">
+            Browse products
+          </Link>
+        </main>
+      </>
     )
   }
 
   return (
-    <main className="mx-auto max-w-xl space-y-5 p-4">
-      <Link
-        to="/cart"
-        className="link inline-flex min-h-11 items-center"
-      >
-        ← Cart
-      </Link>
+    <>
+      <AppHeader widthClass="max-w-xl" />
 
-      <h1 className="text-2xl font-bold">Checkout</h1>
+      <main className="mx-auto max-w-xl space-y-5 p-4">
+        <Link
+          to="/cart"
+          className="link inline-flex min-h-11 items-center"
+        >
+          ← Cart
+        </Link>
 
-      <section className="rounded-2xl border border-line bg-white p-4">
-        <h2 className="font-bold">Your items</h2>
+        <h1 className="text-2xl font-bold">Checkout</h1>
 
-        <ul className="mt-2 space-y-1 text-sm">
-          {items.map(i => (
-            <li
-              key={i.product_id}
-              className="flex justify-between"
-            >
-              <span>
-                {i.name} ({i.unit}) × {i.qty}
-              </span>
+        <section className="rounded-2xl border border-line bg-white p-4">
+          <h2 className="font-bold">Your items</h2>
 
-              <span>₹{i.price * i.qty}</span>
-            </li>
+          <ul className="mt-2 space-y-1 text-sm">
+            {items.map(i => (
+              <li
+                key={i.product_id}
+                className="flex justify-between"
+              >
+                <span>
+                  {i.name} ({i.unit}) × {i.qty}
+                </span>
+
+                <span>₹{i.price * i.qty}</span>
+              </li>
+            ))}
+          </ul>
+
+          <p className="mt-2 flex justify-between font-bold">
+            <span>Total</span>
+            <span>₹{total}</span>
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="font-bold">Delivery address</h2>
+
+          {!loaded && <p>Loading…</p>}
+
+          {addresses.map(a => (
+            <div key={a.id} className={row}>
+              <label className="flex flex-1 items-start gap-3">
+                <input
+                  type="radio"
+                  name="address"
+                  checked={addressId === a.id}
+                  onChange={() => setAddressId(a.id)}
+                  className="mt-1"
+                />
+
+                <span className="text-sm">
+                  <strong>{a.full_name}</strong> · {a.phone}
+                  <br />
+                  {a.address}
+                </span>
+              </label>
+
+              <button
+                type="button"
+                onClick={() => void removeAddress(a.id)}
+                className="h-11 px-2 text-sm font-semibold text-tomato-700"
+              >
+                Delete
+              </button>
+            </div>
           ))}
-        </ul>
 
-        <p className="mt-2 flex justify-between font-bold">
-          <span>Total</span>
-          <span>₹{total}</span>
-        </p>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-bold">Delivery address</h2>
-
-        {!loaded && <p>Loading…</p>}
-
-        {addresses.map(a => (
-          <div key={a.id} className={row}>
-            <label className="flex flex-1 items-start gap-3">
-              <input
-                type="radio"
-                name="address"
-                checked={addressId === a.id}
-                onChange={() => setAddressId(a.id)}
-                className="mt-1"
-              />
-
-              <span className="text-sm">
-                <strong>{a.full_name}</strong> · {a.phone}
-                <br />
-                {a.address}
-              </span>
-            </label>
-
+          {loaded && !adding && (
             <button
               type="button"
-              onClick={() => void removeAddress(a.id)}
-              className="h-11 px-2 text-sm font-semibold text-tomato-700"
+              onClick={() => setAdding(true)}
+              className="link h-11"
             >
-              Delete
+              + Add a new address
             </button>
-          </div>
-        ))}
+          )}
 
-        {loaded && !adding && (
-          <button
-            type="button"
-            onClick={() => setAdding(true)}
-            className="link h-11"
-          >
-            + Add a new address
-          </button>
-        )}
+          {adding && (
+            <form
+              onSubmit={saveAddress}
+              className="space-y-2 rounded-2xl border border-line bg-white p-3"
+            >
+              <input
+                aria-label="Full name"
+                placeholder="Full name"
+                value={newAddress.full_name}
+                onChange={e =>
+                  setNewAddress({
+                    ...newAddress,
+                    full_name: e.target.value
+                  })
+                }
+                className={control}
+              />
 
-        {adding && (
-          <form
-            onSubmit={saveAddress}
-            className="space-y-2 rounded-2xl border border-line bg-white p-3"
-          >
-            <input
-              aria-label="Full name"
-              placeholder="Full name"
-              value={newAddress.full_name}
-              onChange={e =>
-                setNewAddress({
-                  ...newAddress,
-                  full_name: e.target.value
-                })
-              }
-              className={control}
-            />
+              <input
+                aria-label="Phone"
+                placeholder="Phone (10 digits)"
+                inputMode="numeric"
+                value={newAddress.phone}
+                onChange={e =>
+                  setNewAddress({
+                    ...newAddress,
+                    phone: e.target.value
+                  })
+                }
+                className={control}
+              />
 
-            <input
-              aria-label="Phone"
-              placeholder="Phone (10 digits)"
-              inputMode="numeric"
-              value={newAddress.phone}
-              onChange={e =>
-                setNewAddress({
-                  ...newAddress,
-                  phone: e.target.value
-                })
-              }
-              className={control}
-            />
+              <textarea
+                aria-label="Address"
+                placeholder="House, street, area, pincode"
+                value={newAddress.address}
+                onChange={e =>
+                  setNewAddress({
+                    ...newAddress,
+                    address: e.target.value
+                  })
+                }
+                className="min-h-24 w-full rounded-xl border border-field bg-white p-3"
+              />
 
-            <textarea
-              aria-label="Address"
-              placeholder="House, street, area, pincode"
-              value={newAddress.address}
-              onChange={e =>
-                setNewAddress({
-                  ...newAddress,
-                  address: e.target.value
-                })
-              }
-              className="min-h-24 w-full rounded-xl border border-field bg-white p-3"
-            />
-
-            <div className="flex gap-2">
-              <button type="submit" className="btn-primary">
-                Save address
-              </button>
-
-              {addresses.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setAdding(false)}
-                  className="h-12 px-3 font-semibold"
-                >
-                  Cancel
+              <div className="flex gap-2">
+                <button type="submit" className="btn-primary">
+                  Save address
                 </button>
-              )}
-            </div>
-          </form>
-        )}
-      </section>
 
-      <section className="space-y-2">
-        <h2 className="font-bold">Delivery slot</h2>
+                {addresses.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setAdding(false)}
+                    className="h-12 px-3 font-semibold"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+        </section>
 
-        {(['morning', 'evening'] as const).map(s => (
-          <label key={s} className={row}>
+        <section className="space-y-2">
+          <h2 className="font-bold">Delivery slot</h2>
+
+          {(['morning', 'evening'] as const).map(s => (
+            <label key={s} className={row}>
+              <input
+                type="radio"
+                name="slot"
+                checked={slot === s}
+                onChange={() => setSlot(s)}
+              />
+              {SLOT_LABEL[s]}
+            </label>
+          ))}
+
+          <h2 className="pt-2 font-bold">Delivery day</h2>
+
+          <label className={row}>
             <input
               type="radio"
-              name="slot"
-              checked={slot === s}
-              onChange={() => setSlot(s)}
+              name="day"
+              checked={day === 'tomorrow' || !sameDayAllowed}
+              onChange={() => setDay('tomorrow')}
             />
-            {SLOT_LABEL[s]}
+            Tomorrow ({now.tomorrow})
           </label>
-        ))}
 
-        <h2 className="pt-2 font-bold">Delivery day</h2>
+          <label className={`${row} ${sameDayAllowed ? '' : 'opacity-50'}`}>
+            <input
+              type="radio"
+              name="day"
+              disabled={!sameDayAllowed}
+              checked={day === 'today' && sameDayAllowed}
+              onChange={() => setDay('today')}
+            />
+            Today ({now.today})
+          </label>
 
-        <label className={row}>
-          <input
-            type="radio"
-            name="day"
-            checked={day === 'tomorrow' || !sameDayAllowed}
-            onChange={() => setDay('tomorrow')}
+          {!sameDayAllowed && (
+            <p className="text-sm text-ink-soft">
+              Same-day delivery is only for the evening slot, ordered before 3 PM.
+            </p>
+          )}
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="font-bold">Notes (optional)</h2>
+
+          <textarea
+            aria-label="Notes"
+            placeholder="Please call before delivery"
+            value={notes}
+            onChange={e => setNotes(e.target.value)}
+            className="min-h-20 w-full rounded-xl border border-field bg-white p-3"
           />
-          Tomorrow ({now.tomorrow})
-        </label>
+        </section>
 
-        <label className={`${row} ${sameDayAllowed ? '' : 'opacity-50'}`}>
-          <input
-            type="radio"
-            name="day"
-            disabled={!sameDayAllowed}
-            checked={day === 'today' && sameDayAllowed}
-            onChange={() => setDay('today')}
-          />
-          Today ({now.today})
-        </label>
+        <section className="space-y-2">
+          <h2 className="font-bold">Payment</h2>
 
-        {!sameDayAllowed && (
-          <p className="text-sm text-ink-soft">
-            Same-day delivery is only for the evening slot, ordered before 3 PM.
+          <label className={row}>
+            <input type="radio" name="pay" checked readOnly />
+            Cash on Delivery
+          </label>
+
+          <label className={`${row} opacity-50`}>
+            <input type="radio" name="pay" disabled />
+            Razorpay (test mode, coming soon)
+          </label>
+        </section>
+
+        {error && (
+          <p role="alert" className="text-tomato-700">
+            {error}
           </p>
         )}
-      </section>
 
-      <section className="space-y-2">
-        <h2 className="font-bold">Notes (optional)</h2>
-
-        <textarea
-          aria-label="Notes"
-          placeholder="Please call before delivery"
-          value={notes}
-          onChange={e => setNotes(e.target.value)}
-          className="min-h-20 w-full rounded-xl border border-field bg-white p-3"
-        />
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-bold">Payment</h2>
-
-        <label className={row}>
-          <input type="radio" name="pay" checked readOnly />
-          Cash on Delivery
-        </label>
-
-        <label className={`${row} opacity-50`}>
-          <input type="radio" name="pay" disabled />
-          Razorpay (test mode, coming soon)
-        </label>
-      </section>
-
-      {error && (
-        <p role="alert" className="text-tomato-700">
-          {error}
-        </p>
-      )}
-
-      <button
-        type="button"
-        onClick={() => void submit()}
-        disabled={busy || !loaded}
-        className="btn-primary"
-      >
-        {busy ? 'Placing order…' : `Place order · ₹${total}`}
-      </button>
-    </main>
+        <button
+          type="button"
+          onClick={() => void submit()}
+          disabled={busy || !loaded}
+          className="btn-primary"
+        >
+          {busy ? 'Placing order…' : `Place order · ₹${total}`}
+        </button>
+      </main>
+    </>
   )
 }

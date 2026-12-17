@@ -1,6 +1,6 @@
-
 import { addToCart } from './cart'
 import { supabase } from './supabase'
+import type { PaymentStatus } from './Payments'
 import type {
   Order,
   OrderItem,
@@ -19,6 +19,7 @@ export type OrderRow = Order & {
   order_no: number | null
   delivery_date: string | null
   notes: string | null
+  payment_status: PaymentStatus
   order_items: OrderItem[]
 }
 

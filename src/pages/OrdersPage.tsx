@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { loadOrders, reorder, SLOT_LABEL, STATUS_LABEL, STATUS_STEPS, type OrderRow } from '../lib/Orders'
+import { PAYMENT_LABEL } from '../lib/Payments'
 import { supabase } from '../lib/supabase'
 
 export default function OrdersPage() {
@@ -92,6 +93,14 @@ export default function OrdersPage() {
                 ))}
               </ul>
               <p className="flex justify-between font-bold"><span>Total</span><span>₹{o.total}</span></p>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>{o.payment_method === 'cod' ? 'Cash on Delivery' : 'Razorpay'}</span>
+                <span className="rounded-full border border-line px-3 py-1 font-semibold">
+                  Payment: {PAYMENT_LABEL[o.payment_status] ?? o.payment_status}
+                </span>
+              </div>
+
               <p className="text-sm text-ink-soft">
                 {o.delivery_date ? `${o.delivery_date} · ` : ''}{SLOT_LABEL[o.delivery_slot]} · {o.address}
               </p>

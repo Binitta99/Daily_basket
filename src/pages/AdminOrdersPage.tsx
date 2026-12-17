@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
@@ -11,12 +10,206 @@ import {
   STATUS_STEPS,
   type OrderRow
 } from '../lib/Orders'
+import {
+  PAYMENT_ACTIONS,
+  PAYMENT_LABEL,
+  loadPayments,
+  type PaymentAction,
+  type PaymentRow,
+  type PaymentStatus
+} from '../lib/Payments'
 import type { OrderStatus } from '../types'
+
+function PaymentPanel({
+  order,
+  history,
+  onChanged
+}: {
+  order: OrderRow
+  history: PaymentRow[]
+  onChanged: (orderId: string, status: PaymentStatus) => void
+}) {
+  const status = order.payment_status as PaymentStatus | undefined
+
+  const [reference, setReference] = useState('')
+  const [note, setNote] = useState('')
+  const [armed, setArmed] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const actions = status ? PAYMENT_ACTIONS[status] : []
+  const mode = order.payment_method === 'cod' ? 'cash' : 'razorpay'
+  const fieldsShown = new Set(actions.flatMap(a => a.fields))
+
+  async function run(action: PaymentAction) {
+    // First click arms the action; second click sends it.
+    if (armed !== action.key) {
+      setArmed(action.key)
+      return
+    }
+
+    setBusy(true)
+    setError('')
+
+    try {
+      await action.run(order.id, { mode, reference, note })
+      onChanged(order.id, action.to)
+      setReference('')
+      setNote('')
+      setArmed(null)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!status) {
+    return (
+      <p className="text-sm text-tomato-700">
+        Payment status was not loaded for this order.
+      </p>
+    )
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">Payment</h3>
+
+        <span className="rounded-full border border-line px-3 py-1 text-sm font-semibold">
+          {PAYMENT_LABEL[status]}
+        </span>
+      </div>
+
+      <p className="text-sm text-ink-soft">
+        {order.payment_method === 'cod'
+          ? 'Cash on Delivery: recorded as cash.'
+          : 'Razorpay: recorded as razorpay.'}
+      </p>
+
+      {actions.length === 0 && (
+        <p className="text-sm">
+          This payment is refunded. No further changes are possible.
+        </p>
+      )}
+
+      {fieldsShown.has('reference') && (
+        <div>
+          <label
+            htmlFor={`ref-${order.id}`}
+            className="text-sm font-semibold"
+          >
+            Reference
+          </label>
+
+          <input
+            id={`ref-${order.id}`}
+            value={reference}
+            disabled={busy}
+            onChange={e => setReference(e.target.value)}
+            placeholder="Razorpay payment ID or UPI transaction ID"
+            className="h-11 w-full rounded-xl border border-field bg-white px-3"
+          />
+        </div>
+      )}
+
+      {fieldsShown.has('note') && (
+        <div>
+          <label
+            htmlFor={`note-${order.id}`}
+            className="text-sm font-semibold"
+          >
+            Note
+          </label>
+
+          <input
+            id={`note-${order.id}`}
+            value={note}
+            disabled={busy}
+            onChange={e => setNote(e.target.value)}
+            placeholder="Why you are making this change"
+            className="h-11 w-full rounded-xl border border-field bg-white px-3"
+          />
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {actions.map(action => (
+          <button
+            key={action.key}
+            type="button"
+            disabled={busy}
+            onClick={() => void run(action)}
+            className={
+              action.danger && armed === action.key
+                ? 'btn-primary text-tomato-700'
+                : 'btn-primary'
+            }
+          >
+            {armed === action.key
+              ? `Confirm: ${action.label.toLowerCase()}`
+              : action.label}
+          </button>
+        ))}
+
+        {armed && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setArmed(null)}
+            className="font-semibold"
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+
+      {busy && <p className="text-sm">Updating payment...</p>}
+
+      {error && (
+        <p role="alert" className="text-sm text-tomato-700">
+          {error}
+        </p>
+      )}
+
+      {history.length > 0 && (
+        <div className="space-y-2">
+          <h4 className="text-sm font-semibold">
+            Payment history
+          </h4>
+
+          <ul className="space-y-2 text-sm">
+            {history.map(entry => (
+              <li
+                key={entry.id}
+                className="flex flex-wrap justify-between gap-x-3 gap-y-1"
+              >
+                <span>
+                  <strong className="capitalize">{entry.kind}</strong>
+                  {entry.mode ? ` · ${entry.mode}` : ''}
+                  {entry.reference ? ` · ${entry.reference}` : ''}
+                  {entry.note ? ` · ${entry.note}` : ''}
+                </span>
+
+                <span className="text-ink-soft">
+                  ₹{entry.amount} ·{' '}
+                  {new Date(entry.created_at).toLocaleString()}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default function AdminOrdersPage() {
   const { signOut } = useAuth()
 
   const [orders, setOrders] = useState<OrderRow[]>([])
+  const [payments, setPayments] = useState<Record<string, PaymentRow[]>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState<string | null>(null)
@@ -26,8 +219,12 @@ export default function AdminOrdersPage() {
     setError('')
 
     try {
-      const result = await loadAllOrders()
+      const [result, paymentRows] = await Promise.all([
+        loadAllOrders(),
+        loadPayments().catch((): Record<string, PaymentRow[]> => ({}))
+      ])
       setOrders(result)
+      setPayments(paymentRows)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -61,6 +258,24 @@ export default function AdminOrdersPage() {
     } finally {
       setSaving(null)
     }
+  }
+
+  function paymentChanged(
+    orderId: string,
+    payment_status: PaymentStatus
+  ) {
+    setOrders(previous =>
+      previous.map(order =>
+        order.id === orderId
+          ? { ...order, payment_status }
+          : order
+      )
+    )
+
+    // the database may have added a history row
+    void loadPayments()
+      .then(setPayments)
+      .catch(() => undefined)
   }
 
   return (
@@ -242,6 +457,14 @@ export default function AdminOrdersPage() {
                   </p>
                 )}
               </div>
+
+              <hr />
+
+              <PaymentPanel
+                order={order}
+                history={payments[order.id] ?? []}
+                onChanged={paymentChanged}
+              />
             </section>
           ))}
         </div>
