@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
 import StockPanel from '../components/StockPanel'
-import type { Category, Product } from '../types'
+import type { Category, Product, Unit } from '../types'
 
 const control =
   'h-11 w-full rounded-xl border border-field bg-white px-3'
@@ -10,12 +10,31 @@ const empty = {
   name: '',
   category_id: '',
   price: '',
-  unit: ''
+  unit_value: '',
+  unit_type: ''
+}
+
+const MAX_UNIT_VALUE = 100000
+
+/** Keeps digits and one decimal point only (max 3 decimals). */
+function cleanNumber(raw: string, allowDecimal: boolean): string {
+  let s = raw.replace(/[^0-9.]/g, '')
+  const dot = s.indexOf('.')
+
+  if (dot !== -1) {
+    s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '')
+  }
+
+  if (!allowDecimal) return s.replace(/\./g, '').slice(0, 6)
+
+  const [whole, frac] = s.split('.')
+  return frac === undefined ? whole.slice(0, 6) : `${whole.slice(0, 6)}.${frac.slice(0, 3)}`
 }
 
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
+  const [units, setUnits] = useState<Unit[]>([])
   const [form, setForm] = useState(empty)
   const [editing, setEditing] = useState<Product | null>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -26,17 +45,25 @@ export default function AdminProductsPage() {
 
   useEffect(() => {
     async function load() {
-      const [p, c] = await Promise.all([
+      const [p, c, u] = await Promise.all([
         supabase.from('products').select('*').order('name'),
-        supabase.from('categories').select('*').order('sort_order')
+        supabase.from('categories').select('*').order('sort_order'),
+        supabase.from('units').select('*').order('sort_order')
       ])
 
       if (p.error || c.error) {
         setMessage('Could not load products.')
+      } else if (u.error) {
+        setMessage(`Could not load units: ${u.error.message}`)
+      } else if (!u.data?.length) {
+        setMessage('No units found. Run 005_product_units.sql in Supabase.')
       }
 
       setProducts((p.data ?? []) as Product[])
       setCategories((c.data ?? []) as Category[])
+      setUnits(
+        ((u.data ?? []) as Unit[]).filter(x => x.is_active !== false)
+      )
     }
 
     void load()
@@ -52,6 +79,31 @@ export default function AdminProductsPage() {
     e.preventDefault()
 
     const formElement = e.currentTarget
+
+    const unit = units.find(u => u.code === form.unit_type)
+    const unitValue = Number(form.unit_value)
+
+    if (!unit) {
+      setMessage('Please choose a unit from the list.')
+      return
+    }
+
+    if (
+      !/^\d+(\.\d{1,3})?$/.test(form.unit_value) ||
+      !Number.isFinite(unitValue) ||
+      unitValue <= 0 ||
+      unitValue > MAX_UNIT_VALUE
+    ) {
+      setMessage(
+        `Unit quantity must be a number greater than 0 (max ${MAX_UNIT_VALUE}).`
+      )
+      return
+    }
+
+    if (!unit.allow_decimal && !Number.isInteger(unitValue)) {
+      setMessage(`Quantity for ${unit.label} must be a whole number.`)
+      return
+    }
 
     setSaving(true)
     setMessage('')
@@ -81,7 +133,9 @@ export default function AdminProductsPage() {
       name: form.name.trim(),
       category_id: form.category_id,
       price: Number(form.price),
-      unit: form.unit.trim(),
+      // `unit` text (e.g. "500 ml") is built by the database from these two
+      unit_value: unitValue,
+      unit_type: form.unit_type,
       image_url
     }
 
@@ -112,8 +166,15 @@ export default function AdminProductsPage() {
       name: p.name,
       category_id: p.category_id ?? '',
       price: String(p.price),
-      unit: p.unit
+      unit_value: p.unit_value != null ? String(p.unit_value) : '',
+      unit_type: p.unit_type ?? ''
     })
+
+    if (p.unit_type == null) {
+      setMessage(
+        `"${p.unit}" is an old free-text unit. Enter the quantity and choose a unit, then save.`
+      )
+    }
 
     window.scrollTo({ top: 0 })
   }
@@ -138,7 +199,9 @@ export default function AdminProductsPage() {
     setVersion(v => v + 1)
   }
 
-  const set = (key: keyof typeof empty) =>
+  const selectedUnit = units.find(u => u.code === form.unit_type)
+
+  const set = (key: 'name' | 'category_id' | 'price') =>
     (e: { target: { value: string } }) => {
       setForm({ ...form, [key]: e.target.value })
     }
@@ -203,14 +266,55 @@ export default function AdminProductsPage() {
             className={control}
           />
 
-          <input
-            required
-            aria-label="Unit"
-            placeholder="Unit (500 ml, 1 kg)"
-            value={form.unit}
-            onChange={set('unit')}
-            className={control}
-          />
+          <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-2">
+            <input
+              required
+              type="text"
+              inputMode={selectedUnit?.allow_decimal === false ? 'numeric' : 'decimal'}
+              pattern="[0-9]*\.?[0-9]*"
+              autoComplete="off"
+              aria-label="Unit quantity"
+              placeholder="Qty (e.g. 500)"
+              value={form.unit_value}
+              onChange={e =>
+                setForm({
+                  ...form,
+                  unit_value: cleanNumber(
+                    e.target.value,
+                    selectedUnit?.allow_decimal ?? true
+                  )
+                })
+              }
+              className={control}
+            />
+
+            <select
+              required
+              aria-label="Unit"
+              value={form.unit_type}
+              onChange={e => {
+                const next = units.find(u => u.code === e.target.value)
+
+                setForm({
+                  ...form,
+                  unit_type: e.target.value,
+                  unit_value: cleanNumber(
+                    form.unit_value,
+                    next?.allow_decimal ?? true
+                  )
+                })
+              }}
+              className={control}
+            >
+              <option value="">Unit</option>
+
+              {units.map(u => (
+                <option key={u.code} value={u.code}>
+                  {u.label}
+                </option>
+              ))}
+            </select>
+          </div>
 
           <input
             key={editing?.id ?? 'new'}

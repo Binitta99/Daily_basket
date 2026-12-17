@@ -8,13 +8,23 @@ export interface Category {
   sort_order: number;
 }
 
+export interface Unit {
+  code: string;
+  label: string;
+  allow_decimal: boolean;
+  sort_order: number;
+  is_active: boolean;
+}
+
 export interface Product {
   id: string;
   category_id: string | null;
   name: string;
   description: string | null;
   price: number;
-  unit: string;
+  unit: string;               // display text built by the database, e.g. "500 ml"
+  unit_value: number | null;  // numeric part, e.g. 500
+  unit_type: string | null;   // unit code from the units table, e.g. "ml"
   stock: number;
   image_url: string | null;
   is_active: boolean;
