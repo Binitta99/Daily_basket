@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import { clearUserData } from '../lib/clearUserData'
@@ -25,10 +25,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 1. Keep `session` in sync with Supabase (login, logout, token refresh, email-link sign-in).
   //    Don't await other Supabase calls inside this callback, it can deadlock the client.
+  const lastUserId = useRef<string | null>(null)
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
-      // Session ended (logout, expiry, logout in another tab): wipe this user's saved data
-      if (event === 'SIGNED_OUT') clearUserData()
+      const nextId = next?.user.id ?? null
+      // Session ended (logout, expiry, logout in another tab), or a DIFFERENT account
+      // took over the shared session (login in another tab): wipe the old user's saved data
+      if (event === 'SIGNED_OUT' || (lastUserId.current && nextId && nextId !== lastUserId.current)) {
+        clearUserData()
+      }
+      lastUserId.current = nextId
       setSession(next)
       setLoading(false)
     })

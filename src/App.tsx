@@ -44,8 +44,11 @@ function StartPage() {
 }
 
 function CartLayout() {
+  const { user } = useAuth()
+  // key = user id: if another account takes over (login in another tab) the whole
+  // customer area remounts, so no cart/orders from the previous user stay on screen
   return (
-    <CartProvider>
+    <CartProvider key={user?.id ?? 'none'}>
       <Outlet />
     </CartProvider>
   )
