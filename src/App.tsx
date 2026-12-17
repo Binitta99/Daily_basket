@@ -1,57 +1,95 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes
+} from 'react-router-dom'
+
 import { AuthProvider } from './auth/AuthProvider'
-import { GuestOnly, RequireAuth } from './auth/guards'
+import {
+  GuestOnly,
+  RequireAuth
+} from './auth/guards'
 import { useAuth } from './auth/useAuth'
-import { SetupNotice } from './components/SetupNotice'
-import { isSupabaseConfigured } from './lib/supabase'
-import AdminProductsPage from './pages/AdminProductsPage'
+
 import AppLayout from './components/AppLayout'
+import { SetupNotice } from './components/SetupNotice'
+
+import { CartProvider } from './lib/CartProvider'
+import { isSupabaseConfigured } from './lib/supabase'
+
+import AdminProductsPage from './pages/AdminProductsPage'
+import AdminOrdersPage from './pages/AdminOrdersPage'
 import CartPage from './pages/CartPage'
+import CheckoutPage from './pages/CheckoutPage'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
-import SignupPage from './pages/SignupPage'
+import OrdersPage from './pages/OrdersPage'
 import ProductsPage from './pages/ProductsPage'
+import SignupPage from './pages/SignupPage'
 
-/** Sends admins to their page and shows customers the shop. */
 function StartPage() {
   const { isAdmin, profileLoading } = useAuth()
-  if (profileLoading) return <p className="p-6">Loading…</p>
-  return isAdmin ? <Navigate to="/admin/products" replace /> : <HomePage />
+
+  if (profileLoading) {
+    return <p className="p-6">Loading...</p>
+  }
+
+  return isAdmin
+    ? <Navigate to="/admin/products" replace />
+    : <HomePage />
+}
+
+function CartLayout() {
+  return (
+    <CartProvider>
+      <Outlet />
+    </CartProvider>
+  )
 }
 
 export default function App() {
-  if (!isSupabaseConfigured) return <SetupNotice />
+  if (!isSupabaseConfigured) {
+    return <SetupNotice />
+  }
 
   return (
     <BrowserRouter>
       <AuthProvider>
-       <Routes>
-  <Route element={<GuestOnly />}>
-    <Route path="/login" element={<LoginPage />} />
-    <Route path="/signup" element={<SignupPage />} />
-  </Route>
-
-  <Route element={<RequireAuth />}>
-    <Route index element={<HomePage />} />
-    <Route path="/products" element={<ProductsPage />} />
-    <Route path="/cart" element={<CartPage />} />
-  </Route>
-
- 
-  <Route element={<RequireAuth />}>
-  <Route element={<AppLayout />}>
-    <Route index element={<StartPage />} />
-    <Route path="/products" element={<ProductsPage />} />
-    <Route path="/cart" element={<CartPage />} />
-  </Route>
-    <Route element={<RequireAuth role="admin" />}>
-            <Route path="/admin/products" element={<AdminProductsPage />} />
+        <Routes>
+          {/* Login and signup */}
+          <Route element={<GuestOnly />}>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/signup" element={<SignupPage />} />
           </Route>
-</Route>
- {/* her admin route, keep whatever guard she used, e.g. role="admin" */}
 
-  <Route path="*" element={<Navigate to="/" replace />} />
-</Routes>
+          {/* Customer pages */}
+          <Route element={<RequireAuth />}>
+            <Route element={<CartLayout />}>
+              <Route element={<AppLayout />}>
+                <Route index element={<StartPage />} />
+                <Route path="/products" element={<ProductsPage />} />
+                <Route path="/cart" element={<CartPage />} />
+                <Route path="/checkout" element={<CheckoutPage />} />
+                <Route path="/orders" element={<OrdersPage />} />
+              </Route>
+            </Route>
+          </Route>
+
+          {/* Admin pages */}
+          <Route element={<RequireAuth role="admin" />}>
+            <Route path="/admin/products" element={<AdminProductsPage />} />
+            <Route path="/admin/orders" element={<AdminOrdersPage />} />
+          </Route>
+
+          {/* Unknown routes */}
+          <Route
+            path="*"
+            element={<Navigate to="/" replace />}
+          />
+        </Routes>
       </AuthProvider>
     </BrowserRouter>
   )

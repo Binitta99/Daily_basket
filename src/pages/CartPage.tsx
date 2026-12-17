@@ -1,10 +1,35 @@
-import { Link } from 'react-router-dom';
-import { useCart } from '../lib/useCart';
-import { setQty, removeItem } from '../lib/cart';
-import QuantityStepper from '../components/ui/QuantityStepper';
+import { Link } from 'react-router-dom'
+import { useCart } from '../lib/useCart'
+import { setQty, removeItem } from '../lib/cart'
+import QuantityStepper from '../components/ui/QuantityStepper'
 
 export default function CartPage() {
-  const { items, total } = useCart();
+  const { items, total, loading, refresh } = useCart()
+
+  // Change a quantity, then reload the cart so the screen updates
+  async function changeQty(productId: string, qty: number) {
+    try {
+      await setQty(productId, qty)
+      await refresh()
+    } catch (e) {
+      console.error(e)
+      alert('Could not update the cart. Please try again.')
+    }
+  }
+
+  async function remove(productId: string) {
+    try {
+      await removeItem(productId)
+      await refresh()
+    } catch (e) {
+      console.error(e)
+      alert('Could not remove the item. Please try again.')
+    }
+  }
+
+  if (loading) {
+    return <p className="p-6">Loading…</p>
+  }
 
   if (items.length === 0) {
     return (
@@ -14,7 +39,7 @@ export default function CartPage() {
           Start shopping
         </Link>
       </div>
-    );
+    )
   }
 
   return (
@@ -32,12 +57,12 @@ export default function CartPage() {
               <p className="font-medium">{i.name}</p>
               <p className="text-sm text-gray-500">{i.unit} · ₹{i.price}</p>
             </div>
-            <QuantityStepper value={i.qty} onChange={(n) => setQty(i.product_id, n)} />
+            <QuantityStepper value={i.qty} onChange={(n) => changeQty(i.product_id, n)} />
             <button
               type="button"
               aria-label={`Remove ${i.name}`}
               className="h-11 w-11"
-              onClick={() => removeItem(i.product_id)}
+              onClick={() => remove(i.product_id)}
             >
               ✕
             </button>
@@ -57,5 +82,5 @@ export default function CartPage() {
         </Link>
       </div>
     </div>
-  );
+  )
 }
