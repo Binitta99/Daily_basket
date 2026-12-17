@@ -9,7 +9,7 @@ import {
   placeOrder,
   SLOT_LABEL,
   type Address
-} from '../lib/orders'
+} from '../lib/Orders'
 import { useCart } from '../lib/useCart'
 
 const control =
