@@ -10,7 +10,7 @@ import {
   SLOT_LABEL,
   STATUS_STEPS,
   type OrderRow
-} from '../lib/orders'
+} from '../lib/Orders'
 import type { OrderStatus } from '../types'
 
 export default function AdminOrdersPage() {
