@@ -1,10 +1,18 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useCart } from '../lib/useCart'
 import { setQty, removeItem } from '../lib/cart'
 import QuantityStepper from '../components/ui/QuantityStepper'
+import type { CheckoutState } from '../types'
 
 export default function CartPage() {
   const { items, total, loading, refresh } = useCart()
+  const navigate = useNavigate()
+
+  // Buy one item from the cart; the other items stay in the cart
+  function buyOne(productId: string) {
+    const state: CheckoutState = { cartProductIds: [productId] }
+    navigate('/checkout', { state })
+  }
 
   // Change a quantity, then reload the cart so the screen updates
   async function changeQty(productId: string, qty: number) {
@@ -56,6 +64,13 @@ export default function CartPage() {
             <div className="flex-1">
               <p className="font-medium">{i.name}</p>
               <p className="text-sm text-gray-500">{i.unit} · ₹{i.price}</p>
+              <button
+                type="button"
+                className="mt-2 h-9 rounded-lg bg-yolk-400 px-3 text-sm font-bold text-ink hover:brightness-95"
+                onClick={() => buyOne(i.product_id)}
+              >
+                Buy now
+              </button>
             </div>
             <QuantityStepper value={i.qty} onChange={(n) => changeQty(i.product_id, n)} />
             <button

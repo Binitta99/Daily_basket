@@ -81,14 +81,19 @@ export default function CheckoutPage() {
   const navigate = useNavigate()
 
   // Buy Now or normal cart checkout
-  const buyNowProduct =
-    (useLocation().state as CheckoutState | null)?.buyNow ?? null
+  const checkoutState = useLocation().state as CheckoutState | null
+  const buyNowProduct = checkoutState?.buyNow ?? null
+
+  // Set when one cart row's "Buy" button was used: only those items are ordered
+  const onlyCartIds = checkoutState?.cartProductIds ?? null
 
   const [buyNowQty, setBuyNowQty] = useState(1)
 
   const items = buyNowProduct
     ? [toCartItem(buyNowProduct, buyNowQty)]
-    : cartItems
+    : onlyCartIds
+      ? cartItems.filter(i => onlyCartIds.includes(i.product_id))
+      : cartItems
 
   const total = items.reduce(
     (sum, i) => sum + i.qty * i.price,
