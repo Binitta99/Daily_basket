@@ -220,14 +220,6 @@ npm install
 cp .env.example .env     
 
 
-.env (frontend, public values only):
-
-VITE_SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
-VITE_SUPABASE_ANON_KEY=your-anon-or-publishable-key
-Public VAPID key for admin web-push (same value as the VAPID_PUBLIC_KEY secret)
-VITE_VAPID_PUBLIC_KEY=BN56VOpMW4FYWnS_b7O-QmOiDbeHEUbEhQNw_VkufvHb1d6803EXBmVw6Re1rsIvqEW-TcRJ4JJOz11lOWvpcq8
-
-
 supabase secrets
 
 Secrets such as RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET and VAPID_PRIVATE_KEY belong only in Supabase secrets (supabase secrets set), never in the frontend .env or in Git.
