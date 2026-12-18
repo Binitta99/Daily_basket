@@ -366,7 +366,7 @@ export default function AdminOrdersPage() {
       await updateOrderStatus(
         orderId,
         status,
-        status === 'cancelled' ? 'Cancelled by admin' : undefined
+        status === 'cancelled' ? 'Cancelled by customer' : undefined
       )
 
       setOrders(previous =>
