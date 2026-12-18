@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { cn } from '../lib/cn'
 import { disableOrderAlerts, enableOrderAlerts, getAlertState } from '../lib/push'
+import { useAdminOrderAlerts } from '../lib/useAdminOrderAlerts'
 import { useRefundQueue } from '../lib/useRefundQueue'
 import type { AlertState } from '../types/payments'
 import AppHeader from './AppHeader'
+import OrderAlertToasts, { OrderSoundToggle } from './OrderAlertToasts'
 
 const ADMIN_LINKS = [
   { to: '/admin', label: 'Dashboard', end: true },
@@ -87,12 +89,23 @@ function OrderAlertsToggle() {
 /** Layout for admin pages: same header as customers, with admin links and no cart. */
 export default function AdminLayout() {
   const queue = useRefundQueue()
+  const alerts = useAdminOrderAlerts()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  // bumping the key reloads the page content (used when already on Orders)
+  const [reloadKey, setReloadKey] = useState(0)
+
+  function viewOrders() {
+    alerts.dismissAll()
+    if (pathname === '/admin/orders') setReloadKey(k => k + 1)
+    else navigate('/admin/orders')
+  }
 
   return (
     <div className="min-h-svh bg-leaf-50">
       <AppHeader />
       <div className="border-b border-line bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-x-4 px-4">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 px-4">
           <nav aria-label="Admin" className="flex items-center gap-4 overflow-x-auto">
             {ADMIN_LINKS.map((link) => (
               <NavLink
@@ -115,10 +128,22 @@ export default function AdminLayout() {
               </NavLink>
             ))}
           </nav>
-          <OrderAlertsToggle />
+          <div className="flex flex-wrap items-center gap-x-4">
+            <OrderSoundToggle
+              soundOn={alerts.soundOn}
+              soundReady={alerts.soundReady}
+              onChange={on => void alerts.setSoundOn(on)}
+            />
+            <OrderAlertsToggle />
+          </div>
         </div>
       </div>
-      <Outlet context={queue} />
+      <OrderAlertToasts
+        alerts={alerts.alerts}
+        onView={viewOrders}
+        onDismiss={alerts.dismiss}
+      />
+      <Outlet key={reloadKey} context={queue} />
     </div>
   )
 }
