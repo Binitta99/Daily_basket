@@ -2,17 +2,24 @@ import { supabase } from './supabase' // change to wherever your Supabase client
 import { invokeEdge } from './edgeFn'
 import type { PaymentMethod } from '../types'
 import type {
+  AdminRefundRequest,
+  AdminRefundResponse,
   CancelPaidOrderRequest,
   CancelPaidOrderResponse,
   CreateRazorpayOrderRequest,
   CreateRazorpayOrderResponse,
+  MoneySummary,
+  MoneySummaryRow,
   PaymentStatus,
   PaymentTone,
   PaymentVariant,
   PendingPayment,
   PendingPaymentRow,
   RazorpayVerifyRequest,
-  RazorpayVerifyResponse
+  RazorpayVerifyResponse,
+  RefundQueueItem,
+  RefundQueueRow,
+  RefundTarget
 } from '../types/payments'
 
 export type { PaymentStatus, PaymentTone, PaymentVariant }
@@ -161,6 +168,33 @@ export const PAY_TEXT = {
   viewOrders: 'View my orders'
 }
 
+/** Modes the database accepts for a manual (COD) payment. */
+export const COD_MODES = ['cash', 'upi', 'card', 'other'] as const
+export type CodMode = (typeof COD_MODES)[number]
+export const COD_MODE_LABEL: Record<CodMode, string> = {
+  cash: 'Cash',
+  upi: 'UPI',
+  card: 'Card',
+  other: 'Other'
+}
+
+/** Admin wording for refunds and online orders. */
+export const ADMIN_PAY_TEXT = {
+  onlineNote: 'Online payment, updated automatically.',
+  refund: 'Refund',
+  refunding: 'Refunding…',
+  retryRefund: 'Retry refund',
+  confirmTitle: 'Refund this payment?',
+  confirmLabel: 'Refund',
+  noOrder: 'No order (sold out)',
+  noRefunds: 'No refunds pending.',
+  copied: 'Copied',
+  copyFailed: "Couldn't copy",
+  refunded: (rupees: number) => `Refunded ${formatRupees(rupees)}`,
+  confirmText: (rupees: number) =>
+    `${formatRupees(rupees)} will be sent back to the customer through Razorpay. This cannot be undone.`
+}
+
 type Details = { mode: string; reference: string; note: string }
 
 // The database only accepts these moves, so the UI offers only these.
@@ -250,7 +284,7 @@ export type PaymentRow = {
   created_at: string
 }
 
-export const PAYMENT_ACTIONS: Record<PaymentStatus, PaymentAction[]> = {
+const COD_ACTIONS: Record<PaymentStatus, PaymentAction[]> = {
   pending: [
     { key: 'paid', label: 'Mark paid', to: 'paid', fields: ['reference', 'note'], run: markPaid },
     { key: 'failed', label: 'Mark failed', to: 'failed', danger: true, fields: ['note'], run: markFailed }
@@ -262,6 +296,81 @@ export const PAYMENT_ACTIONS: Record<PaymentStatus, PaymentAction[]> = {
     { key: 'refund', label: 'Refund', to: 'refunded', danger: true, fields: ['reference', 'note'], run: refund }
   ],
   refunded: []
+}
+
+// Razorpay orders: the webhook owns every state change and refunds go through
+// the admin-refund edge function (RefundButton), so no manual action exists.
+const NO_ACTIONS: Record<PaymentStatus, PaymentAction[]> = {
+  pending: [],
+  failed: [],
+  paid: [],
+  refunded: []
+}
+
+export const PAYMENT_ACTIONS: Record<PaymentMethod, Record<PaymentStatus, PaymentAction[]>> = {
+  cod: COD_ACTIONS,
+  razorpay: NO_ACTIONS
+}
+
+// ---- Admin: refunds, queue and money -----------------------------------------
+
+/** Razorpay refund (Razorpay first, then the ledger). Orders and paid sessions share it. */
+export const refundOnline = (target: RefundTarget, note?: string) => {
+  const req: AdminRefundRequest =
+    target.kind === 'order'
+      ? { order_id: target.orderId }
+      : { session_id: target.sessionId }
+  if (note?.trim()) req.note = note.trim()
+  return invokeEdge<AdminRefundResponse>('admin-refund', req)
+}
+
+export async function loadRefundQueue(): Promise<RefundQueueItem[]> {
+  const { data, error } = await supabase.rpc('admin_refund_queue')
+  if (error) throw new Error(error.message)
+
+  const items: RefundQueueItem[] = []
+  for (const r of (data ?? []) as RefundQueueRow[]) {
+    const amount = Number(r.rq_amount)
+    let target: RefundTarget
+    if (r.rq_kind === 'session' && r.rq_session_id) {
+      target = { kind: 'session', sessionId: r.rq_session_id, amount }
+    } else if (r.rq_kind === 'order' && r.rq_order_id) {
+      target = { kind: 'order', orderId: r.rq_order_id, amount }
+    } else continue
+
+    items.push({
+      key: r.rq_session_id ?? r.rq_order_id ?? r.rq_created_at,
+      target,
+      orderNo: r.rq_order_no === null ? null : Number(r.rq_order_no),
+      customerName: r.rq_customer_name,
+      phone: r.rq_phone,
+      amount,
+      paymentId: r.rq_payment_id,
+      reason: r.rq_reason,
+      refundError: r.rq_refund_error,
+      attempts: r.rq_attempts ?? 0,
+      createdAt: r.rq_created_at
+    })
+  }
+  return items
+}
+
+/** Today's money (IST, the function's default). */
+export async function loadMoneySummary(): Promise<MoneySummary> {
+  const { data, error } = await supabase.rpc('admin_money_summary')
+  if (error) throw new Error(error.message)
+
+  const rows = (data ?? []) as MoneySummaryRow[]
+  const row = (m: 'cod' | 'razorpay') => rows.find(r => r.ms_method === m)
+  const cod = row('cod')
+  const online = row('razorpay')
+
+  return {
+    onlineCollected: Number(online?.ms_collected ?? 0),
+    codCollected: Number(cod?.ms_collected ?? 0),
+    codToCollect: Number(cod?.ms_to_collect ?? 0),
+    refunded: Number(cod?.ms_refunded ?? 0) + Number(online?.ms_refunded ?? 0)
+  }
 }
 
 // Payment history per order, newest first.

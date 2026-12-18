@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import CopyId from '../components/CopyId'
+import PaymentBadge from '../components/PaymentBadge'
+import RefundButton from '../components/RefundButton'
 import {
   loadAllOrders,
   updateOrderStatus,
@@ -8,34 +11,47 @@ import {
   type OrderRow
 } from '../lib/Orders'
 import {
+  ADMIN_PAY_TEXT,
+  COD_MODES,
+  COD_MODE_LABEL,
   PAYMENT_ACTIONS,
   PAYMENT_LABEL,
+  isPaidOnline,
   loadPayments,
+  paymentMethodLabel,
+  type CodMode,
   type PaymentAction,
   type PaymentRow,
   type PaymentStatus
 } from '../lib/Payments'
-import type { OrderStatus } from '../types'
+import type { OrderStatus, PaymentMethod } from '../types'
+
+const METHODS: PaymentMethod[] = ['cod', 'razorpay']
+const PAY_STATUSES = Object.keys(PAYMENT_LABEL) as PaymentStatus[]
 
 function PaymentPanel({
   order,
   history,
-  onChanged
+  onChanged,
+  onRefunded
 }: {
   order: OrderRow
   history: PaymentRow[]
   onChanged: (orderId: string, status: PaymentStatus) => void
+  onRefunded: (orderId: string) => void
 }) {
   const status = order.payment_status as PaymentStatus | undefined
 
+  const [mode, setMode] = useState<CodMode>('cash')
   const [reference, setReference] = useState('')
   const [note, setNote] = useState('')
   const [armed, setArmed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const actions = status ? PAYMENT_ACTIONS[status] : []
-  const mode = order.payment_method === 'cod' ? 'cash' : 'razorpay'
+  const isCod = order.payment_method === 'cod'
+  const actions = status ? PAYMENT_ACTIONS[order.payment_method][status] : []
+  const needsMode = actions.some(a => a.key === 'paid' || a.key === 'retry')
   const fieldsShown = new Set(actions.flatMap(a => a.fields))
 
   async function run(action: PaymentAction) {
@@ -53,6 +69,7 @@ function PaymentPanel({
       onChanged(order.id, action.to)
       setReference('')
       setNote('')
+      setMode('cash')
       setArmed(null)
     } catch (e) {
       setError((e as Error).message)
@@ -80,15 +97,49 @@ function PaymentPanel({
       </div>
 
       <p className="text-sm text-ink-soft">
-        {order.payment_method === 'cod'
-          ? 'Cash on Delivery: recorded as cash.'
-          : 'Razorpay: recorded as razorpay.'}
+        {isCod
+          ? `Cash on Delivery: recorded as ${COD_MODE_LABEL[mode].toLowerCase()}.`
+          : ADMIN_PAY_TEXT.onlineNote}
       </p>
 
-      {actions.length === 0 && (
+      {!isCod && order.razorpay_payment_id && (
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          <strong>Payment ID:</strong> <CopyId id={order.razorpay_payment_id} />
+        </p>
+      )}
+
+      {!isCod && (
+        <RefundButton
+          target={{ kind: 'order', orderId: order.id, amount: Number(order.total) }}
+          eligible={isPaidOnline(order)}
+          onRefunded={t => t.kind === 'order' && onRefunded(t.orderId)}
+        />
+      )}
+
+      {status === 'refunded' && (
         <p className="text-sm">
           This payment is refunded. No further changes are possible.
         </p>
+      )}
+
+      {needsMode && (
+        <div>
+          <label htmlFor={`mode-${order.id}`} className="text-sm font-semibold">
+            Paid by
+          </label>
+
+          <select
+            id={`mode-${order.id}`}
+            value={mode}
+            disabled={busy}
+            onChange={e => setMode(e.target.value as CodMode)}
+            className="h-11 w-full rounded-xl border border-field bg-white px-3"
+          >
+            {COD_MODES.map(m => (
+              <option key={m} value={m}>{COD_MODE_LABEL[m]}</option>
+            ))}
+          </select>
+        </div>
       )}
 
       {fieldsShown.has('reference') && (
@@ -105,7 +156,7 @@ function PaymentPanel({
             value={reference}
             disabled={busy}
             onChange={e => setReference(e.target.value)}
-            placeholder="Razorpay payment ID or UPI transaction ID"
+            placeholder="UPI transaction ID or receipt number (optional)"
             className="h-11 w-full rounded-xl border border-field bg-white px-3"
           />
         </div>
@@ -208,9 +259,14 @@ export default function AdminOrdersPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState<string | null>(null)
+  const [methodFilter, setMethodFilter] = useState<'all' | PaymentMethod>('all')
+  const [payFilter, setPayFilter] = useState<'all' | PaymentStatus>('all')
+  const seq = useRef(0)
 
-  async function fetchOrders() {
-    setLoading(true)
+  // `silent` keeps the list on screen (used after a refund so its message stays).
+  const fetchOrders = useCallback(async (silent = false) => {
+    const mine = ++seq.current // a newer request makes this one stale
+    if (!silent) setLoading(true)
     setError('')
 
     try {
@@ -218,18 +274,31 @@ export default function AdminOrdersPage() {
         loadAllOrders(),
         loadPayments().catch((): Record<string, PaymentRow[]> => ({}))
       ])
+      if (mine !== seq.current) return
       setOrders(result)
       setPayments(paymentRows)
     } catch (e) {
-      setError((e as Error).message)
+      if (mine === seq.current) setError((e as Error).message)
     } finally {
-      setLoading(false)
+      if (mine === seq.current) setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
-    void fetchOrders()
-  }, [])
+    const counter = seq
+    const first = window.setTimeout(() => void fetchOrders(), 0)
+    return () => {
+      window.clearTimeout(first)
+      counter.current++ // ignore anything still in flight after leaving the page
+    }
+  }, [fetchOrders])
+
+  // Filters combine; they run here, where all orders are already loaded.
+  const visible = orders.filter(
+    o =>
+      (methodFilter === 'all' || o.payment_method === methodFilter) &&
+      (payFilter === 'all' || o.payment_status === payFilter)
+  )
 
   async function changeStatus(
     orderId: string,
@@ -273,6 +342,16 @@ export default function AdminOrdersPage() {
       .catch(() => undefined)
   }
 
+  // Razorpay refund done: show it at once, then refetch orders and history.
+  function refundDone(orderId: string) {
+    setOrders(previous =>
+      previous.map(order =>
+        order.id === orderId ? { ...order, payment_status: 'refunded' } : order
+      )
+    )
+    void fetchOrders(true)
+  }
+
   return (
     <main className="p-4">
       <div className="mx-auto max-w-4xl space-y-5">
@@ -309,6 +388,42 @@ export default function AdminOrdersPage() {
           ))}
         </div>
 
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="filter-method" className="text-sm font-semibold">
+              Payment method
+            </label>
+            <select
+              id="filter-method"
+              value={methodFilter}
+              onChange={e => setMethodFilter(e.target.value as 'all' | PaymentMethod)}
+              className="h-11 w-full rounded-xl border border-field bg-white px-3"
+            >
+              <option value="all">All</option>
+              {METHODS.map(m => (
+                <option key={m} value={m}>{paymentMethodLabel(m, 'admin')}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-payment" className="text-sm font-semibold">
+              Payment status
+            </label>
+            <select
+              id="filter-payment"
+              value={payFilter}
+              onChange={e => setPayFilter(e.target.value as 'all' | PaymentStatus)}
+              className="h-11 w-full rounded-xl border border-field bg-white px-3"
+            >
+              <option value="all">All</option>
+              {PAY_STATUSES.map(st => (
+                <option key={st} value={st}>{PAYMENT_LABEL[st]}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
         {error && (
           <p role="alert" className="text-tomato-700">
             {error}
@@ -317,14 +432,14 @@ export default function AdminOrdersPage() {
 
         {loading && <p>Loading orders...</p>}
 
-        {!loading && orders.length === 0 && !error && (
+        {!loading && visible.length === 0 && !error && (
           <p className="rounded-xl bg-white p-5">
-            No orders found.
+            {orders.length === 0 ? 'No orders found.' : 'No orders match these filters.'}
           </p>
         )}
 
         <div className="space-y-4">
-          {orders.map(order => (
+          {visible.map(order => (
             <section
               key={order.id}
               className="space-y-3 rounded-2xl border border-line bg-white p-4"
@@ -358,11 +473,20 @@ export default function AdminOrdersPage() {
                   {SLOT_LABEL[order.delivery_slot]}
                 </p>
 
-                <p>
-                  <strong>Payment:</strong>{' '}
-                  {order.payment_method === 'cod'
-                    ? 'Cash on Delivery'
-                    : 'Razorpay'}
+                <p className="flex flex-wrap items-center gap-2">
+                  <strong>Payment:</strong>
+                  {order.payment_status ? (
+                    <PaymentBadge
+                      method={order.payment_method}
+                      status={order.payment_status}
+                      variant="admin"
+                    />
+                  ) : (
+                    paymentMethodLabel(order.payment_method, 'admin')
+                  )}
+                  {order.payment_method === 'razorpay' && order.razorpay_payment_id && (
+                    <CopyId id={order.razorpay_payment_id} />
+                  )}
                 </p>
 
                 <p>
@@ -441,6 +565,7 @@ export default function AdminOrdersPage() {
                 order={order}
                 history={payments[order.id] ?? []}
                 onChanged={paymentChanged}
+                onRefunded={refundDone}
               />
             </section>
           ))}

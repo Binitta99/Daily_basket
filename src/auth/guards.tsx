@@ -43,7 +43,7 @@ export function GuestOnly() {
     const isAdminPath = from?.startsWith('/admin') ?? false
     const allowed = from && from !== '/login' && from !== '/signup' && isAdminPath === isAdmin
 
-    return <Navigate to={allowed ? from : isAdmin ? '/admin/products' : '/'} replace />
+    return <Navigate to={allowed ? from : isAdmin ? '/admin' : '/'} replace />
   }
   return <Outlet />
 }

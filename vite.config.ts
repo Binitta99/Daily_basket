@@ -10,6 +10,7 @@ export default defineConfig({
     VitePWA({
   registerType: 'autoUpdate',
   workbox: {
+    importScripts: ['push-sw.js'], // admin order alerts (public/push-sw.js)
     globPatterns: ['**/*.{js,css,html,svg,png,ico}', '**/*latin-opsz-normal*.woff2'],
     runtimeCaching: [
       {

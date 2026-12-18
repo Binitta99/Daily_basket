@@ -18,6 +18,7 @@ export type OrderRow = Order & {
   delivery_date: string | null
   notes: string | null
   payment_status: PaymentStatus
+  razorpay_payment_id: string | null
   order_items: OrderItem[]
 }
 

@@ -51,6 +51,22 @@ export interface CancelPaidOrderResponse {
   refund: { needed: boolean; started: boolean; amount_paise?: number }
 }
 
+export interface AdminRefundRequest {
+  order_id?: string
+  session_id?: string
+  note?: string
+}
+
+export interface AdminRefundResponse {
+  ok: true
+  refund_id: string
+}
+
+/** What a refund acts on: a paid online order, or a paid checkout session with no order. */
+export type RefundTarget =
+  | { kind: 'order'; orderId: string; amount: number }
+  | { kind: 'session'; sessionId: string; amount: number }
+
 /** Shape of every non-2xx edge-function reply. */
 export interface EdgeErrorBody {
   error: string
@@ -93,6 +109,64 @@ export interface PendingPayment {
   hasPayment: boolean
   reason: string | null
   createdAt: string
+}
+
+/** Raw row returned by `admin_refund_queue()` (amount in rupees). */
+export interface RefundQueueRow {
+  rq_kind: 'session' | 'order'
+  rq_session_id: string | null
+  rq_order_id: string | null
+  rq_order_no: number | string | null
+  rq_customer_name: string
+  rq_phone: string | null
+  rq_amount: number | string
+  rq_payment_id: string | null
+  rq_reason: string | null
+  rq_refund_error: string | null
+  rq_attempts: number | null
+  rq_created_at: string
+}
+
+/** Same row, camelCased, with the refund target ready to use. */
+export interface RefundQueueItem {
+  key: string
+  target: RefundTarget
+  orderNo: number | null
+  customerName: string
+  phone: string | null
+  amount: number
+  paymentId: string | null
+  reason: string | null
+  refundError: string | null
+  attempts: number
+  createdAt: string
+}
+
+/** Raw row returned by `admin_money_summary()` (rupees). */
+export interface MoneySummaryRow {
+  ms_method: 'cod' | 'razorpay'
+  ms_collected: number | string
+  ms_refunded: number | string
+  ms_payments: number | string
+  ms_to_collect: number | string
+}
+
+export interface MoneySummary {
+  onlineCollected: number
+  codCollected: number
+  codToCollect: number
+  refunded: number
+}
+
+// ---- Admin push alerts -----------------------------------------------------
+
+export type AlertState = 'unsupported' | 'denied' | 'off' | 'on'
+
+export interface PushSubscriptionInsert {
+  endpoint: string
+  user_id: string
+  p256dh: string
+  auth: string
 }
 
 // ---- Razorpay checkout.js --------------------------------------------------

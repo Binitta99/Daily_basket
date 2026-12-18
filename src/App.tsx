@@ -21,6 +21,8 @@ import { SetupNotice } from './components/SetupNotice'
 import { CartProvider } from './lib/CartProvider'
 import { isSupabaseConfigured } from './lib/supabase'
 
+import AdminDashboardPage from './pages/AdminDashboardPage'
+import AdminRefundsPage from './pages/AdminRefundsPage'
 import AdminProductsPage from './pages/AdminProductsPage'
 import AdminOrdersPage from './pages/AdminOrdersPage'
 import CartPage from './pages/CartPage'
@@ -39,7 +41,7 @@ function StartPage() {
   }
 
   return isAdmin
-    ? <Navigate to="/admin/products" replace />
+    ? <Navigate to="/admin" replace />
     : <HomePage />
 }
 
@@ -85,8 +87,10 @@ export default function App() {
           {/* Admin pages */}
           <Route element={<RequireAuth role="admin" />}>
             <Route element={<AdminLayout />}>
+              <Route path="/admin" element={<AdminDashboardPage />} />
               <Route path="/admin/products" element={<AdminProductsPage />} />
               <Route path="/admin/orders" element={<AdminOrdersPage />} />
+              <Route path="/admin/refunds" element={<AdminRefundsPage />} />
             </Route>
           </Route>
 
