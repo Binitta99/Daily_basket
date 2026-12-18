@@ -64,28 +64,6 @@ Web-push alert to admins on every new paid order :supabase/functions/_shared/pus
 
 
 
-4. Architecture
-
-
-┌──────────────────────────── Browser (installed PWA) ─────────────────────────────┐
-│                                                                                  │
-│  React UI  ──►  lib/cart.ts, Orders.ts, useCatalog.ts                            │
-│                     │                                                            │
-│                     ▼                                                            │
-│              Dexie / IndexedDB  ("dailybasket")                                  │
-│     cart · cartOps · queuedOrders · products · categories · addresses            │
-│                     │   (sync on reconnect / app open)                           │
-│                     ▼                                                            │
-│  Service worker (Workbox): precache app shell + CacheFirst product images        │
-│                     + push-sw.js (push + notificationclick)                      │
-└─────────────────────┬────────────────────────────────────────────────────────────┘
-                      │ HTTPS
-┌─────────────────────▼──────────────────── Supabase ──────────────────────────────┐
-│  Auth · Postgres (RLS) · Storage (product images) · Realtime                     │
-│  Edge Functions: create-razorpay-order, razorpay-verify, razorpay-webhook,       │
-│                  cancel-paid-order, admin-refund  ──►  Web Push to admins        │
-└──────────────────────────────────────────────────────────────────────────────────┘
-
 
 Design principle: Screens read from IndexedDB, never directly from the network, so the app behaves the same online and offline. The network only syncs that local state.
 
