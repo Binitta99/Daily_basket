@@ -92,7 +92,7 @@ function PaymentPanel({
   const [mode, setMode] = useState<CodMode>('cash')
   const [reference, setReference] = useState('')
   const [note, setNote] = useState('')
-  const [armed, setArmed] = useState<string | null>(null)
+  const [chosen, setChosen] = useState('') // payment change picked in the dropdown
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -101,26 +101,23 @@ function PaymentPanel({
   // A cancelled order can no longer be marked paid or failed: only refunded.
   const actions =
     order.status === 'cancelled' ? allActions.filter(a => a.key === 'refund') : allActions
-  const needsMode = actions.some(a => a.key === 'paid' || a.key === 'retry')
-  const fieldsShown = new Set(actions.flatMap(a => a.fields))
+  const chosenAction: PaymentAction | undefined = actions.find(a => a.key === chosen)
+  const needsMode = chosenAction?.key === 'paid' || chosenAction?.key === 'retry'
+  const fieldsShown = new Set(chosenAction?.fields ?? [])
 
-  async function run(action: PaymentAction) {
-    // First click arms the action; second click sends it.
-    if (armed !== action.key) {
-      setArmed(action.key)
-      return
-    }
+  async function save() {
+    if (!chosenAction) return
 
     setBusy(true)
     setError('')
 
     try {
-      await action.run(order.id, { mode, reference, note })
-      onChanged(order.id, action.to)
+      await chosenAction.run(order.id, { mode, reference, note })
+      onChanged(order.id, chosenAction.to)
       setReference('')
       setNote('')
       setMode('cash')
-      setArmed(null)
+      setChosen('')
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -170,6 +167,29 @@ function PaymentPanel({
         <p className="text-sm">
           This payment is refunded. No further changes are possible.
         </p>
+      )}
+
+      {actions.length > 0 && (
+        <div>
+          <label htmlFor={`paystatus-${order.id}`} className="text-sm font-semibold">
+            Change payment status
+          </label>
+
+          <select
+            id={`paystatus-${order.id}`}
+            value={chosen}
+            disabled={busy}
+            onChange={e => setChosen(e.target.value)}
+            className="h-11 w-full rounded-xl border border-field bg-white px-3"
+          >
+            <option value="">{PAYMENT_LABEL[status]} (current)</option>
+            {actions.map(a => (
+              <option key={a.key} value={a.key}>
+                {PAYMENT_LABEL[a.to]}
+              </option>
+            ))}
+          </select>
+        </div>
       )}
 
       {needsMode && (
@@ -232,36 +252,27 @@ function PaymentPanel({
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        {actions.map(action => (
+      {chosenAction && (
+        <div className="flex flex-wrap gap-2">
           <button
-            key={action.key}
             type="button"
             disabled={busy}
-            onClick={() => void run(action)}
-            className={
-              action.danger && armed === action.key
-                ? 'btn-primary text-tomato-700'
-                : 'btn-primary'
-            }
+            onClick={() => void save()}
+            className={chosenAction.danger ? 'btn-primary text-tomato-700' : 'btn-primary'}
           >
-            {armed === action.key
-              ? `Confirm: ${action.label.toLowerCase()}`
-              : action.label}
+            Save as {PAYMENT_LABEL[chosenAction.to]}
           </button>
-        ))}
 
-        {armed && (
           <button
             type="button"
             disabled={busy}
-            onClick={() => setArmed(null)}
+            onClick={() => setChosen('')}
             className="font-semibold"
           >
             Cancel
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {busy && <p className="text-sm">Updating payment...</p>}
 
