@@ -90,7 +90,6 @@ function PaymentPanel({
   const status = order.payment_status as PaymentStatus | undefined
 
   const [mode, setMode] = useState<CodMode>('cash')
-  const [reference, setReference] = useState('')
   const [note, setNote] = useState('')
   const [chosen, setChosen] = useState('') // payment change picked in the dropdown
   const [busy, setBusy] = useState(false)
@@ -112,9 +111,8 @@ function PaymentPanel({
     setError('')
 
     try {
-      await chosenAction.run(order.id, { mode, reference, note })
+      await chosenAction.run(order.id, { mode, reference: '', note })
       onChanged(order.id, chosenAction.to)
-      setReference('')
       setNote('')
       setMode('cash')
       setChosen('')
@@ -209,26 +207,6 @@ function PaymentPanel({
               <option key={m} value={m}>{COD_MODE_LABEL[m]}</option>
             ))}
           </select>
-        </div>
-      )}
-
-      {fieldsShown.has('reference') && (
-        <div>
-          <label
-            htmlFor={`ref-${order.id}`}
-            className="text-sm font-semibold"
-          >
-            Reference
-          </label>
-
-          <input
-            id={`ref-${order.id}`}
-            value={reference}
-            disabled={busy}
-            onChange={e => setReference(e.target.value)}
-            placeholder="UPI transaction ID or receipt number (optional)"
-            className="h-11 w-full rounded-xl border border-field bg-white px-3"
-          />
         </div>
       )}
 
