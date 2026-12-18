@@ -82,4 +82,6 @@ export interface NewOrder {          // what checkout sends (also queued offline
 /** Router state sent to /checkout when one product is bought with "Buy now". */
 export interface CheckoutState {
   buyNow?: Product;
+  /** Cart checkout for only these products (the "Buy" button on a cart row). Omit for the whole cart. */
+  cartProductIds?: string[];
 }
