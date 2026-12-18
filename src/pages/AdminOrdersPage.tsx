@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import CopyId from '../components/CopyId'
 import PaymentBadge from '../components/PaymentBadge'
+import ConfirmDialog from '../components/ConfirmDialog'
 import RefundButton from '../components/RefundButton'
 import {
+  cancelledBy,
+  cancelReasonText,
   loadAllOrders,
+  loadCancellations,
   updateOrderStatus,
   STATUS_LABEL,
   SLOT_LABEL,
-  STATUS_STEPS,
+  type CancelInfo,
   type OrderRow
 } from '../lib/Orders'
 import {
@@ -27,6 +31,49 @@ import {
 import type { OrderStatus, PaymentMethod } from '../types'
 
 const METHODS: PaymentMethod[] = ['cod', 'razorpay']
+
+// Order of the delivery flow; "cancelled" is a separate end state.
+const FLOW: OrderStatus[] = ['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivered']
+const SUMMARY_STATUSES: OrderStatus[] = [...FLOW, 'cancelled']
+
+/** What the admin may choose next: the current status, later steps, or cancel. */
+function nextStatuses(current: OrderStatus): OrderStatus[] {
+  if (current === 'cancelled' || current === 'delivered') return [current]
+  const later = FLOW.slice(FLOW.indexOf(current) + 1)
+  return [current, ...later, 'cancelled']
+}
+
+const CANCELLED_BY_LABEL = {
+  customer: 'Cancelled by the customer',
+  admin: 'Cancelled by an admin',
+  system: 'Cancelled automatically'
+} as const
+
+function CancelledBanner({ order, info }: { order: OrderRow; info?: CancelInfo }) {
+  const reason = cancelReasonText(info?.note ?? null)
+  const online = order.payment_method === 'razorpay'
+
+  let money = ''
+  if (online && order.payment_status === 'paid') {
+    money = 'The online payment has not been refunded yet. Use the Refund button below.'
+  } else if (online && order.payment_status === 'refunded') {
+    money = 'The online payment was refunded.'
+  } else if (!online && order.payment_status === 'paid') {
+    money = 'This COD order was marked paid. Record a refund below if the money was returned.'
+  }
+
+  return (
+    <div role="status" className="space-y-1 rounded-xl bg-red-100 p-3 text-sm">
+      <p className="font-bold text-tomato-700">Order cancelled</p>
+      <p>
+        {CANCELLED_BY_LABEL[cancelledBy(info?.note ?? null)]}
+        {info ? ` · ${new Date(info.at).toLocaleString()}` : ''}
+      </p>
+      {reason && <p>Reason: {reason}</p>}
+      {money && <p className="font-semibold">{money}</p>}
+    </div>
+  )
+}
 const PAY_STATUSES = Object.keys(PAYMENT_LABEL) as PaymentStatus[]
 
 function PaymentPanel({
@@ -50,7 +97,10 @@ function PaymentPanel({
   const [error, setError] = useState('')
 
   const isCod = order.payment_method === 'cod'
-  const actions = status ? PAYMENT_ACTIONS[order.payment_method][status] : []
+  const allActions = status ? PAYMENT_ACTIONS[order.payment_method][status] : []
+  // A cancelled order can no longer be marked paid or failed: only refunded.
+  const actions =
+    order.status === 'cancelled' ? allActions.filter(a => a.key === 'refund') : allActions
   const needsMode = actions.some(a => a.key === 'paid' || a.key === 'retry')
   const fieldsShown = new Set(actions.flatMap(a => a.fields))
 
@@ -256,6 +306,8 @@ function PaymentPanel({
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<OrderRow[]>([])
   const [payments, setPayments] = useState<Record<string, PaymentRow[]>>({})
+  const [cancellations, setCancellations] = useState<Record<string, CancelInfo>>({})
+  const [cancelTarget, setCancelTarget] = useState<OrderRow | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState<string | null>(null)
@@ -270,13 +322,15 @@ export default function AdminOrdersPage() {
     setError('')
 
     try {
-      const [result, paymentRows] = await Promise.all([
+      const [result, paymentRows, cancelRows] = await Promise.all([
         loadAllOrders(),
-        loadPayments().catch((): Record<string, PaymentRow[]> => ({}))
+        loadPayments().catch((): Record<string, PaymentRow[]> => ({})),
+        loadCancellations().catch((): Record<string, CancelInfo> => ({}))
       ])
       if (mine !== seq.current) return
       setOrders(result)
       setPayments(paymentRows)
+      setCancellations(cancelRows)
     } catch (e) {
       if (mine === seq.current) setError((e as Error).message)
     } finally {
@@ -304,11 +358,16 @@ export default function AdminOrdersPage() {
     orderId: string,
     status: OrderStatus
   ) {
+    if (status === 'placed') return
     setSaving(orderId)
     setError('')
 
     try {
-      await updateOrderStatus(orderId, status)
+      await updateOrderStatus(
+        orderId,
+        status,
+        status === 'cancelled' ? 'Cancelled by admin' : undefined
+      )
 
       setOrders(previous =>
         previous.map(order =>
@@ -317,8 +376,11 @@ export default function AdminOrdersPage() {
             : order
         )
       )
+      // a cancel returns stock and writes a history note: refetch so both show
+      if (status === 'cancelled') void fetchOrders(true)
     } catch (e) {
       setError((e as Error).message)
+      void fetchOrders(true) // put the dropdown back to what the database says
     } finally {
       setSaving(null)
     }
@@ -371,8 +433,8 @@ export default function AdminOrdersPage() {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {STATUS_STEPS.map(status => (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {SUMMARY_STATUSES.map(status => (
             <div
               key={status}
               className="rounded-xl bg-white p-3"
@@ -454,6 +516,10 @@ export default function AdminOrdersPage() {
                 </span>
               </div>
 
+              {order.status === 'cancelled' && (
+                <CancelledBanner order={order} info={cancellations[order.id]} />
+              )}
+
               <div className="space-y-1 text-sm">
                 <p>
                   <strong>Customer:</strong> {order.customer_name}
@@ -530,27 +596,39 @@ export default function AdminOrdersPage() {
                   htmlFor={`status-${order.id}`}
                   className="font-semibold"
                 >
-                  Update delivery status
+                  Delivery status
                 </label>
 
-                <select
-                  id={`status-${order.id}`}
-                  value={order.status}
-                  disabled={saving === order.id}
-                  onChange={e =>
-                    void changeStatus(
-                      order.id,
-                      e.target.value as OrderStatus
-                    )
-                  }
-                  className="h-11 w-full rounded-xl border border-field bg-white px-3"
-                >
-                  {STATUS_STEPS.map(status => (
-                    <option key={status} value={status}>
-                      {STATUS_LABEL[status]}
-                    </option>
-                  ))}
-                </select>
+                {order.status === 'cancelled' || order.status === 'delivered' ? (
+                  <p
+                    id={`status-${order.id}`}
+                    className={`rounded-xl px-3 py-2 font-semibold ${
+                      order.status === 'cancelled'
+                        ? 'bg-red-100 text-tomato-700'
+                        : 'bg-leaf-100 text-leaf-700'
+                    }`}
+                  >
+                    {STATUS_LABEL[order.status]}
+                  </p>
+                ) : (
+                  <select
+                    id={`status-${order.id}`}
+                    value={order.status}
+                    disabled={saving === order.id}
+                    onChange={e => {
+                      const next = e.target.value as OrderStatus
+                      if (next === 'cancelled') setCancelTarget(order)
+                      else void changeStatus(order.id, next)
+                    }}
+                    className="h-11 w-full rounded-xl border border-field bg-white px-3"
+                  >
+                    {nextStatuses(order.status).map(status => (
+                      <option key={status} value={status}>
+                        {status === 'cancelled' ? 'Cancel order…' : STATUS_LABEL[status]}
+                      </option>
+                    ))}
+                  </select>
+                )}
 
                 {saving === order.id && (
                   <p className="text-sm">
@@ -571,6 +649,26 @@ export default function AdminOrdersPage() {
           ))}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={cancelTarget !== null}
+        title={`Cancel order${cancelTarget?.order_no ? ` #${cancelTarget.order_no}` : ''}?`}
+        message={
+          cancelTarget && isPaidOnline(cancelTarget)
+            ? 'Stock will be returned. The customer paid online, so you must also refund the payment afterwards. This cannot be undone.'
+            : 'Stock will be returned. This cannot be undone.'
+        }
+        confirmLabel="Cancel order"
+        cancelLabel="Keep order"
+        danger
+        busy={saving === cancelTarget?.id}
+        onConfirm={() => {
+          const target = cancelTarget
+          setCancelTarget(null)
+          if (target) void changeStatus(target.id, 'cancelled')
+        }}
+        onCancel={() => setCancelTarget(null)}
+      />
     </main>
   )
 }

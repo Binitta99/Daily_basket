@@ -145,24 +145,61 @@ export async function loadAllOrders(): Promise<OrderRow[]> {
   return (data ?? []) as OrderRow[]
 }
 
-// ADMIN: Update delivery status
+// ADMIN: Update delivery status (or cancel) through the database function,
+// which only allows moving forward and records the note in the order history.
 export async function updateOrderStatus(
   orderId: string,
-  status: OrderStatus
+  status: Exclude<OrderStatus, 'placed'>,
+  note?: string
 ): Promise<void> {
+  const { error } = await supabase.rpc('admin_set_order_status', {
+    p_order_id: orderId,
+    p_status: status,
+    p_note: note?.trim() || null
+  })
+
+  if (error) throw new Error(error.message)
+}
+
+export interface CancelInfo {
+  /** history note, e.g. "Cancelled by customer: changed my mind" */
+  note: string | null
+  at: string
+}
+
+export type CancelledBy = 'customer' | 'admin' | 'system'
+
+export function cancelledBy(note: string | null): CancelledBy {
+  const n = (note ?? '').toLowerCase()
+  if (n.startsWith('cancelled by customer')) return 'customer'
+  if (n.startsWith('auto-cancelled')) return 'system'
+  return 'admin'
+}
+
+/** Customer's own words after "Cancelled by customer: ", if they gave any. */
+export function cancelReasonText(note: string | null): string | null {
+  if (!note) return null
+  const m = note.match(/^cancelled by (?:customer|admin):\s*(.+)$/i)
+  if (m) return m[1].trim()
+  if (/^auto-cancelled:/i.test(note)) return note.replace(/^auto-cancelled:\s*/i, '').trim()
+  return null
+}
+
+// ADMIN: when and why each cancelled order was cancelled (from the status history)
+export async function loadCancellations(): Promise<Record<string, CancelInfo>> {
   const { data, error } = await supabase
-    .from('orders')
-    .update({ status })
-    .eq('id', orderId)
-    .select('id')
+    .from('order_status_history')
+    .select('order_id, note, created_at')
+    .eq('status', 'cancelled')
+    .order('created_at', { ascending: false })
 
   if (error) throw new Error(error.message)
 
-  if (!data?.length) {
-    throw new Error(
-      'Could not update order. Check admin permissions.'
-    )
+  const byOrder: Record<string, CancelInfo> = {}
+  for (const r of (data ?? []) as Array<{ order_id: string; note: string | null; created_at: string }>) {
+    byOrder[r.order_id] ??= { note: r.note, at: r.created_at }
   }
+  return byOrder
 }
 
 export type ReorderStatus =

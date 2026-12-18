@@ -15,6 +15,7 @@ import {
 import { syncQueuedOrders } from '../lib/offlineQueue'
 import {
   cancelConfirmText,
+  cancelledOrderNotice,
   cancelOrder,
   cancelPaidOrder,
   isPaidOnline,
@@ -234,6 +235,11 @@ useEffect(() => {
                 <span className="font-semibold">Status: {STATUS_LABEL[o.status]}</span>
                 <PaymentBadge method={o.payment_method} status={o.payment_status} />
               </p>
+              {cancelled && (
+                <p role="status" className="rounded-xl bg-red-100 p-3 text-sm font-semibold text-tomato-700">
+                  {cancelledOrderNotice(o)}
+                </p>
+              )}
               {!cancelled && (
               <ol className="flex gap-1 text-xs" aria-label="Order progress">
                 {STATUS_STEPS.map((s, i) => (

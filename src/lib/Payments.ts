@@ -140,6 +140,26 @@ export function pendingPaymentMessage(p: PendingPayment) {
   }
 }
 
+/** Line shown on a cancelled order card (customer side). */
+export function cancelledOrderNotice(o: {
+  payment_method: PaymentMethod
+  payment_status: PaymentStatus
+  total: number | string
+}) {
+  const amount = formatRupees(Number(o.total))
+  if (o.payment_method === 'razorpay') {
+    if (o.payment_status === 'refunded') {
+      return `Order cancelled. ${amount} was refunded to your original payment method.`
+    }
+    if (o.payment_status === 'paid') {
+      return `Order cancelled. Your refund of ${amount} is being processed and arrives in 5–7 days.`
+    }
+    return 'Order cancelled. No payment was taken.'
+  }
+  if (o.payment_status === 'refunded') return `Order cancelled. ${amount} was refunded.`
+  return 'Order cancelled.'
+}
+
 export function cancelConfirmText(paidOnline: boolean, totalRupees: number) {
   return paidOnline
     ? `Cancel this order? ${formatRupees(totalRupees)} will be refunded to your original payment method in 5–7 days.`
