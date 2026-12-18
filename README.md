@@ -193,7 +193,7 @@ Limitations
 
 - No new version available silent auto-update.
 - No iOS install instructions in the UI.
-- Push notifications go to admins only; customers do not yet receive a push.
+
 
 
 Next steps
