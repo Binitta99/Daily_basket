@@ -8,7 +8,6 @@ import { btnSecondary, controlClass } from '../components/admin/shared'
 import {
   ALL_STATUSES,
   addDays,
-  downloadOrdersCsv,
   isoOf,
   nextStep,
   orderLabel,
@@ -345,14 +344,6 @@ export default function AdminOrdersPage() {
         </div>
 
         <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => downloadOrdersCsv(filtered)}
-            disabled={filtered.length === 0}
-            className={btnSecondary}
-          >
-            Export CSV
-          </button>
           <button
             type="button"
             onClick={() => void fetchOrders()}

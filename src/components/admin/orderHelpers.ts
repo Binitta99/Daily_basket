@@ -1,5 +1,4 @@
-import { STATUS_LABEL, SLOT_LABEL, type OrderRow } from '../../lib/Orders'
-import { PAYMENT_LABEL, paymentMethodLabel } from '../../lib/Payments'
+import { SLOT_LABEL, type OrderRow } from '../../lib/Orders'
 import type { OrderStatus } from '../../types'
 
 /** Order of the delivery flow; "cancelled" is a separate end state. */
@@ -109,47 +108,3 @@ export function waitLabel(min: number): string {
 
 export const orderLabel = (o: Pick<OrderRow, 'id' | 'order_no'>) =>
   `#${o.order_no ?? o.id.slice(0, 8)}`
-
-// ---- CSV export ----------------------------------------------------------------
-
-const esc = (v: unknown) => {
-  const s = String(v ?? '')
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
-
-// Spreadsheet apps run text that starts with = + - @ as a formula.
-const safe = (s: string) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s)
-
-export function downloadOrdersCsv(orders: OrderRow[]) {
-  const head = [
-    'Order', 'Placed at', 'Delivery date', 'Slot', 'Customer', 'Phone', 'Address',
-    'Items', 'Total (INR)', 'Payment method', 'Payment status', 'Status', 'Notes'
-  ]
-
-  const rows = orders.map(o => [
-    o.order_no ?? o.id,
-    new Date(o.created_at).toLocaleString('en-IN'),
-    o.delivery_date ?? '',
-    SLOT_LABEL[o.delivery_slot],
-    safe(o.customer_name),
-    o.phone,
-    safe(o.address),
-    safe(o.order_items.map(i => `${i.product_name} x${i.qty}`).join('; ')),
-    o.total,
-    paymentMethodLabel(o.payment_method, 'admin'),
-    PAYMENT_LABEL[o.payment_status] ?? o.payment_status,
-    STATUS_LABEL[o.status],
-    safe(o.notes ?? '')
-  ])
-
-  const text = [head, ...rows].map(r => r.map(esc).join(',')).join('\r\n')
-  const blob = new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `orders-${isoOf(new Date())}.csv`
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
