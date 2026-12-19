@@ -1,310 +1,140 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import CopyId from '../components/CopyId'
-import PaymentBadge from '../components/PaymentBadge'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ConfirmDialog from '../components/ConfirmDialog'
-import RefundButton from '../components/RefundButton'
+import OrderDetailDrawer from '../components/admin/OrderDetailDrawer'
+import OrdersTable from '../components/admin/OrdersTable'
+import Toast, { type ToastMessage } from '../components/admin/Toast'
+import { SearchIcon, SpinnerIcon } from '../components/admin/icons'
+import { btnSecondary, controlClass } from '../components/admin/shared'
 import {
-  cancelledBy,
-  cancelReasonText,
+  ALL_STATUSES,
+  addDays,
+  downloadOrdersCsv,
+  isoOf,
+  nextStep,
+  orderLabel,
+  rupees
+} from '../components/admin/orderHelpers'
+import { cn } from '../lib/cn'
+import {
   loadAllOrders,
   loadCancellations,
   updateOrderStatus,
   STATUS_LABEL,
-  SLOT_LABEL,
   type CancelInfo,
   type OrderRow
 } from '../lib/Orders'
 import {
-  ADMIN_PAY_TEXT,
-  COD_MODES,
-  COD_MODE_LABEL,
-  PAYMENT_ACTIONS,
   PAYMENT_LABEL,
   isPaidOnline,
   loadPayments,
   paymentMethodLabel,
-  type CodMode,
-  type PaymentAction,
   type PaymentRow,
   type PaymentStatus
 } from '../lib/Payments'
 import type { OrderStatus, PaymentMethod } from '../types'
 
 const METHODS: PaymentMethod[] = ['cod', 'razorpay']
-
-// Order of the delivery flow; "cancelled" is a separate end state.
-const FLOW: OrderStatus[] = ['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivered']
-const SUMMARY_STATUSES: OrderStatus[] = [...FLOW, 'cancelled']
-
-/** What the admin may choose next: the current status, later steps, or cancel. */
-function nextStatuses(current: OrderStatus): OrderStatus[] {
-  if (current === 'cancelled' || current === 'delivered') return [current]
-  const later = FLOW.slice(FLOW.indexOf(current) + 1)
-  return [current, ...later, 'cancelled']
-}
-
-const CANCELLED_BY_LABEL = {
-  customer: 'Cancelled by the customer',
-  admin: 'Cancelled by an admin',
-  system: 'Cancelled automatically'
-} as const
-
-function CancelledBanner({ order, info }: { order: OrderRow; info?: CancelInfo }) {
-  const reason = cancelReasonText(info?.note ?? null)
-  const online = order.payment_method === 'razorpay'
-
-  let money = ''
-  if (online && order.payment_status === 'paid') {
-    money = 'The online payment has not been refunded yet. Use the Refund button below.'
-  } else if (online && order.payment_status === 'refunded') {
-    money = 'The online payment was refunded.'
-  } else if (!online && order.payment_status === 'paid') {
-    money = 'This COD order was marked paid. Record a refund below if the money was returned.'
-  }
-
-  return (
-    <div role="status" className="space-y-1 rounded-xl bg-red-100 p-3 text-sm">
-      <p className="font-bold text-tomato-700">Order cancelled</p>
-      <p>
-        {CANCELLED_BY_LABEL[cancelledBy(info?.note ?? null)]}
-        {info ? ` · ${new Date(info.at).toLocaleString()}` : ''}
-      </p>
-      {reason && <p>Reason: {reason}</p>}
-      {money && <p className="font-semibold">{money}</p>}
-    </div>
-  )
-}
 const PAY_STATUSES = Object.keys(PAYMENT_LABEL) as PaymentStatus[]
+const PAGE_SIZES = [10, 25, 50, 100]
+const REFRESH_MS = 60_000
 
-function PaymentPanel({
-  order,
-  history,
-  onChanged,
-  onRefunded
-}: {
-  order: OrderRow
-  history: PaymentRow[]
-  onChanged: (orderId: string, status: PaymentStatus) => void
-  onRefunded: (orderId: string) => void
-}) {
-  const status = order.payment_status as PaymentStatus | undefined
+type StatusTab = 'all' | OrderStatus
+type DateFilter = 'all' | 'today' | 'tomorrow' | 'yesterday' | 'week' | 'custom'
+type SortKey = 'newest' | 'oldest' | 'delivery' | 'high' | 'low'
 
-  const [mode, setMode] = useState<CodMode>('cash')
-  const [note, setNote] = useState('')
-  const [chosen, setChosen] = useState('') // payment change picked in the dropdown
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+const DATE_LABEL: Record<DateFilter, string> = {
+  all: 'Any delivery date',
+  today: 'Delivery today',
+  tomorrow: 'Delivery tomorrow',
+  yesterday: 'Delivery yesterday',
+  week: 'Last 7 days',
+  custom: 'Pick a date…'
+}
 
-  const isCod = order.payment_method === 'cod'
-  const allActions = status ? PAYMENT_ACTIONS[order.payment_method][status] : []
-  // A cancelled order can no longer be marked paid or failed: only refunded.
-  const actions =
-    order.status === 'cancelled' ? allActions.filter(a => a.key === 'refund') : allActions
-  const chosenAction: PaymentAction | undefined = actions.find(a => a.key === chosen)
-  const needsMode = chosenAction?.key === 'paid' || chosenAction?.key === 'retry'
-  const fieldsShown = new Set(chosenAction?.fields ?? [])
+const SORT_LABEL: Record<SortKey, string> = {
+  newest: 'Newest first',
+  oldest: 'Oldest first',
+  delivery: 'Delivery date',
+  high: 'Highest total',
+  low: 'Lowest total'
+}
 
-  async function save() {
-    if (!chosenAction) return
+function matchesDate(o: OrderRow, filter: DateFilter, custom: string, today: string): boolean {
+  if (filter === 'all' || !today) return true
+  const day = o.delivery_date ?? isoOf(new Date(o.created_at))
 
-    setBusy(true)
-    setError('')
-
-    try {
-      await chosenAction.run(order.id, { mode, reference: '', note })
-      onChanged(order.id, chosenAction.to)
-      setNote('')
-      setMode('cash')
-      setChosen('')
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
+  switch (filter) {
+    case 'today': return day === today
+    case 'tomorrow': return day === addDays(today, 1)
+    case 'yesterday': return day === addDays(today, -1)
+    case 'week': return day >= addDays(today, -6) && day <= today
+    case 'custom': return custom === '' || day === custom
   }
+}
 
-  if (!status) {
-    return (
-      <p className="text-sm text-tomato-700">
-        Payment status was not loaded for this order.
-      </p>
-    )
-  }
-
+function matchesSearch(o: OrderRow, q: string): boolean {
+  if (!q) return true
+  const text = q.replace(/^#/, '').toLowerCase()
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">Payment</h3>
-
-        <span className="rounded-full border border-line px-3 py-1 text-sm font-semibold">
-          {PAYMENT_LABEL[status]}
-        </span>
-      </div>
-
-      <p className="text-sm text-ink-soft">
-        {isCod
-          ? `Cash on Delivery: recorded as ${COD_MODE_LABEL[mode].toLowerCase()}.`
-          : ADMIN_PAY_TEXT.onlineNote}
-      </p>
-
-      {!isCod && order.razorpay_payment_id && (
-        <p className="flex flex-wrap items-center gap-2 text-sm">
-          <strong>Payment ID:</strong> <CopyId id={order.razorpay_payment_id} />
-        </p>
-      )}
-
-      {!isCod && (
-        <RefundButton
-          target={{ kind: 'order', orderId: order.id, amount: Number(order.total) }}
-          eligible={isPaidOnline(order)}
-          onRefunded={t => t.kind === 'order' && onRefunded(t.orderId)}
-        />
-      )}
-
-      {status === 'refunded' && (
-        <p className="text-sm">
-          This payment is refunded. No further changes are possible.
-        </p>
-      )}
-
-      {actions.length > 0 && (
-        <div>
-          <label htmlFor={`paystatus-${order.id}`} className="text-sm font-semibold">
-            Change payment status
-          </label>
-
-          <select
-            id={`paystatus-${order.id}`}
-            value={chosen}
-            disabled={busy}
-            onChange={e => setChosen(e.target.value)}
-            className="h-11 w-full rounded-xl border border-field bg-white px-3"
-          >
-            <option value="">{PAYMENT_LABEL[status]} (current)</option>
-            {actions.map(a => (
-              <option key={a.key} value={a.key}>
-                {PAYMENT_LABEL[a.to]}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {needsMode && (
-        <div>
-          <label htmlFor={`mode-${order.id}`} className="text-sm font-semibold">
-            Paid by
-          </label>
-
-          <select
-            id={`mode-${order.id}`}
-            value={mode}
-            disabled={busy}
-            onChange={e => setMode(e.target.value as CodMode)}
-            className="h-11 w-full rounded-xl border border-field bg-white px-3"
-          >
-            {COD_MODES.map(m => (
-              <option key={m} value={m}>{COD_MODE_LABEL[m]}</option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {fieldsShown.has('note') && (
-        <div>
-          <label
-            htmlFor={`note-${order.id}`}
-            className="text-sm font-semibold"
-          >
-            Note
-          </label>
-
-          <input
-            id={`note-${order.id}`}
-            value={note}
-            disabled={busy}
-            onChange={e => setNote(e.target.value)}
-            placeholder="Why you are making this change"
-            className="h-11 w-full rounded-xl border border-field bg-white px-3"
-          />
-        </div>
-      )}
-
-      {chosenAction && (
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void save()}
-            className={chosenAction.danger ? 'btn-primary text-tomato-700' : 'btn-primary'}
-          >
-            Save as {PAYMENT_LABEL[chosenAction.to]}
-          </button>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setChosen('')}
-            className="font-semibold"
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-
-      {busy && <p className="text-sm">Updating payment...</p>}
-
-      {error && (
-        <p role="alert" className="text-sm text-tomato-700">
-          {error}
-        </p>
-      )}
-
-      {history.length > 0 && (
-        <div className="space-y-2">
-          <h4 className="text-sm font-semibold">
-            Payment history
-          </h4>
-
-          <ul className="space-y-2 text-sm">
-            {history.map(entry => (
-              <li
-                key={entry.id}
-                className="flex flex-wrap justify-between gap-x-3 gap-y-1"
-              >
-                <span>
-                  <strong className="capitalize">{entry.kind}</strong>
-                  {entry.mode ? ` · ${entry.mode}` : ''}
-                  {entry.reference ? ` · ${entry.reference}` : ''}
-                  {entry.note ? ` · ${entry.note}` : ''}
-                </span>
-
-                <span className="text-ink-soft">
-                  ₹{entry.amount} ·{' '}
-                  {new Date(entry.created_at).toLocaleString()}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
+    String(o.order_no ?? '').includes(text) ||
+    o.customer_name.toLowerCase().includes(text) ||
+    o.phone.replace(/\s/g, '').includes(text.replace(/\s/g, '')) ||
+    (o.razorpay_payment_id ?? '').toLowerCase().includes(text)
   )
+}
+
+function sortOrders(list: OrderRow[], sort: SortKey): OrderRow[] {
+  const byCreated = (a: OrderRow, b: OrderRow) => b.created_at.localeCompare(a.created_at)
+  const copy = [...list]
+
+  switch (sort) {
+    case 'oldest': return copy.sort((a, b) => -byCreated(a, b))
+    case 'high': return copy.sort((a, b) => Number(b.total) - Number(a.total) || byCreated(a, b))
+    case 'low': return copy.sort((a, b) => Number(a.total) - Number(b.total) || byCreated(a, b))
+    case 'delivery':
+      return copy.sort(
+        (a, b) =>
+          (a.delivery_date ?? '9999').localeCompare(b.delivery_date ?? '9999') || byCreated(a, b)
+      )
+    default: return copy.sort(byCreated)
+  }
 }
 
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<OrderRow[]>([])
   const [payments, setPayments] = useState<Record<string, PaymentRow[]>>({})
   const [cancellations, setCancellations] = useState<Record<string, CancelInfo>>({})
-  const [cancelTarget, setCancelTarget] = useState<OrderRow | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
+
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<OrderRow | null>(null)
   const [saving, setSaving] = useState<string | null>(null)
+  const [toast, setToast] = useState<ToastMessage | null>(null)
+
+  // filters
+  const [search, setSearch] = useState('')
+  const [tab, setTab] = useState<StatusTab>('all')
   const [methodFilter, setMethodFilter] = useState<'all' | PaymentMethod>('all')
   const [payFilter, setPayFilter] = useState<'all' | PaymentStatus>('all')
-  const seq = useRef(0)
+  const [dateFilter, setDateFilter] = useState<DateFilter>('all')
+  const [customDate, setCustomDate] = useState('')
+  const [sort, setSort] = useState<SortKey>('newest')
+  const [pageSize, setPageSize] = useState(25)
+  const [page, setPage] = useState(0)
 
-  // `silent` keeps the list on screen (used after a refund so its message stays).
+  // current time, refreshed every minute (used for "today" and "waiting" labels)
+  const [now, setNow] = useState(0)
+  const seq = useRef(0)
+  const busyRef = useRef(false)
+
+  const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'success') => {
+    setToast({ id: Date.now(), text, tone })
+  }, [])
+  const dismissToast = useCallback(() => setToast(null), [])
+
+  // `silent` keeps the list on screen (auto refresh, after a refund, after an action).
   const fetchOrders = useCallback(async (silent = false) => {
     const mine = ++seq.current // a newer request makes this one stale
     if (!silent) setLoading(true)
@@ -320,6 +150,7 @@ export default function AdminOrdersPage() {
       setOrders(result)
       setPayments(paymentRows)
       setCancellations(cancelRows)
+      setUpdatedAt(new Date())
     } catch (e) {
       if (mine === seq.current) setError((e as Error).message)
     } finally {
@@ -336,121 +167,257 @@ export default function AdminOrdersPage() {
     }
   }, [fetchOrders])
 
-  // Filters combine; they run here, where all orders are already loaded.
-  const visible = orders.filter(
-    o =>
-      (methodFilter === 'all' || o.payment_method === methodFilter) &&
-      (payFilter === 'all' || o.payment_status === payFilter)
+  useEffect(() => {
+    const tick = () => setNow(Date.now())
+    const first = window.setTimeout(tick, 0)
+    const id = window.setInterval(tick, 60_000)
+    return () => {
+      window.clearTimeout(first)
+      window.clearInterval(id)
+    }
+  }, [])
+
+  useEffect(() => {
+    busyRef.current = saving !== null || cancelTarget !== null
+  }, [saving, cancelTarget])
+
+  // quiet auto refresh while the tab is visible
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !busyRef.current) void fetchOrders(true)
+    }, REFRESH_MS)
+    return () => window.clearInterval(id)
+  }, [fetchOrders])
+
+  // while the drawer is open the toast lives inside it, so it needs its own timer
+  useEffect(() => {
+    if (!toast || !selectedId) return
+    const t = window.setTimeout(() => setToast(null), toast.tone === 'error' ? 6000 : 3500)
+    return () => window.clearTimeout(t)
+  }, [toast, selectedId])
+
+  const today = now ? isoOf(new Date(now)) : ''
+  const selected = useMemo(
+    () => orders.find(o => o.id === selectedId) ?? null,
+    [orders, selectedId]
   )
 
-  async function changeStatus(
-    orderId: string,
-    status: OrderStatus
-  ) {
+  // Everything except the status tab, so the tab counts match the filters.
+  const base = useMemo(
+    () =>
+      orders.filter(
+        o =>
+          (methodFilter === 'all' || o.payment_method === methodFilter) &&
+          (payFilter === 'all' || o.payment_status === payFilter) &&
+          matchesDate(o, dateFilter, customDate, today) &&
+          matchesSearch(o, search.trim())
+      ),
+    [orders, methodFilter, payFilter, dateFilter, customDate, today, search]
+  )
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: base.length }
+    for (const s of ALL_STATUSES) c[s] = 0
+    for (const o of base) c[o.status]++
+    return c
+  }, [base])
+
+  const filtered = useMemo(
+    () => sortOrders(tab === 'all' ? base : base.filter(o => o.status === tab), sort),
+    [base, tab, sort]
+  )
+
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const current = Math.min(page, pages - 1)
+  const rows = filtered.slice(current * pageSize, (current + 1) * pageSize)
+  const from = filtered.length === 0 ? 0 : current * pageSize + 1
+  const to = Math.min(filtered.length, (current + 1) * pageSize)
+
+  const filtersActive =
+    search !== '' ||
+    tab !== 'all' ||
+    methodFilter !== 'all' ||
+    payFilter !== 'all' ||
+    dateFilter !== 'all'
+
+  function clearFilters() {
+    setSearch('')
+    setTab('all')
+    setMethodFilter('all')
+    setPayFilter('all')
+    setDateFilter('all')
+    setCustomDate('')
+    setPage(0)
+  }
+
+  // Overview of the whole shop (ignores the filters).
+  const stats = useMemo(() => {
+    let fresh = 0
+    let progress = 0
+    let deliveries = 0
+    let sales = 0
+
+    for (const o of orders) {
+      if (o.status === 'placed') fresh++
+      else if (o.status === 'confirmed' || o.status === 'packed' || o.status === 'out_for_delivery') progress++
+
+      if (today && o.status !== 'cancelled') {
+        if (o.delivery_date === today) deliveries++
+        if (isoOf(new Date(o.created_at)) === today) sales += Number(o.total)
+      }
+    }
+    return { fresh, progress, deliveries, sales }
+  }, [orders, today])
+
+  // ---- Actions ----------------------------------------------------------------
+
+  async function changeStatus(order: OrderRow, status: OrderStatus) {
     if (status === 'placed') return
-    setSaving(orderId)
+    setSaving(order.id)
     setError('')
 
     try {
       await updateOrderStatus(
-        orderId,
+        order.id,
         status,
-        status === 'cancelled' ? 'Cancelled by customer' : undefined
+        status === 'cancelled' ? 'Cancelled by admin' : undefined
       )
 
-      setOrders(previous =>
-        previous.map(order =>
-          order.id === orderId
-            ? { ...order, status }
-            : order
-        )
+      setOrders(previous => previous.map(o => (o.id === order.id ? { ...o, status } : o)))
+      notify(
+        status === 'cancelled'
+          ? `Order ${orderLabel(order)} cancelled`
+          : `Order ${orderLabel(order)} is now ${STATUS_LABEL[status]}`
       )
       // a cancel returns stock and writes a history note: refetch so both show
       if (status === 'cancelled') void fetchOrders(true)
     } catch (e) {
-      setError((e as Error).message)
-      void fetchOrders(true) // put the dropdown back to what the database says
+      notify((e as Error).message, 'error')
+      void fetchOrders(true) // put everything back to what the database says
     } finally {
       setSaving(null)
     }
   }
 
-  function paymentChanged(
-    orderId: string,
-    payment_status: PaymentStatus
-  ) {
-    setOrders(previous =>
-      previous.map(order =>
-        order.id === orderId
-          ? { ...order, payment_status }
-          : order
-      )
-    )
+  function requestStatus(order: OrderRow, status: OrderStatus) {
+    if (status === 'cancelled') setCancelTarget(order)
+    else void changeStatus(order, status)
+  }
+
+  function advance(order: OrderRow) {
+    const next = nextStep(order.status)
+    if (next) void changeStatus(order, next)
+  }
+
+  function paymentChanged(orderId: string, payment_status: PaymentStatus) {
+    setOrders(previous => previous.map(o => (o.id === orderId ? { ...o, payment_status } : o)))
+    notify(`Payment marked ${PAYMENT_LABEL[payment_status].toLowerCase()}`)
 
     // the database may have added a history row
-    void loadPayments()
-      .then(setPayments)
-      .catch(() => undefined)
+    void loadPayments().then(setPayments).catch(() => undefined)
   }
 
   // Razorpay refund done: show it at once, then refetch orders and history.
   function refundDone(orderId: string) {
     setOrders(previous =>
-      previous.map(order =>
-        order.id === orderId ? { ...order, payment_status: 'refunded' } : order
-      )
+      previous.map(o => (o.id === orderId ? { ...o, payment_status: 'refunded' } : o))
     )
     void fetchOrders(true)
   }
 
+  function closeDrawer() {
+    setSelectedId(null)
+    setToast(null)
+  }
+
+  const showEmpty = !loading && filtered.length === 0 && !error
+
   return (
-    <main className="p-4">
-      <div className="mx-auto max-w-4xl space-y-5">
+    <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:py-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Orders</h1>
+          <p className="text-sm text-ink-soft">
+            {updatedAt
+              ? `Updated ${updatedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} · refreshes every minute`
+              : 'Loading…'}
+          </p>
+        </div>
 
-        <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold">
-            Manage Orders
-          </h1>
-
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => downloadOrdersCsv(filtered)}
+            disabled={filtered.length === 0}
+            className={btnSecondary}
+          >
+            Export CSV
+          </button>
           <button
             type="button"
             onClick={() => void fetchOrders()}
             disabled={loading}
-            className="btn-primary"
+            className="btn-primary !h-11 !w-auto inline-flex items-center gap-2 px-5"
           >
+            {loading && <SpinnerIcon className="size-4" />}
             Refresh
           </button>
         </div>
+      </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {SUMMARY_STATUSES.map(status => (
-            <div
-              key={status}
-              className="rounded-xl bg-white p-3"
-            >
-              <p className="text-sm text-ink-soft">
-                {STATUS_LABEL[status]}
-              </p>
+      {/* Overview */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          { label: 'New orders', value: String(stats.fresh), hint: 'Waiting to be confirmed', accent: stats.fresh > 0 },
+          { label: 'In progress', value: String(stats.progress), hint: 'Confirmed, packed or on the way' },
+          { label: 'Deliveries today', value: String(stats.deliveries), hint: 'Scheduled for today' },
+          { label: 'Sales today', value: rupees(stats.sales), hint: 'Orders placed today' }
+        ].map(card => (
+          <div
+            key={card.label}
+            className={cn(
+              'rounded-2xl border bg-white p-4',
+              card.accent ? 'border-amber-300' : 'border-line'
+            )}
+          >
+            <p className="text-sm text-ink-soft">{card.label}</p>
+            <p className="mt-1 text-2xl font-bold">{card.value}</p>
+            <p className="mt-0.5 text-xs text-ink-soft">{card.hint}</p>
+          </div>
+        ))}
+      </div>
 
-              <p className="text-2xl font-bold">
-                {orders.filter(o => o.status === status).length}
-              </p>
-            </div>
-          ))}
+      {/* Search and filters */}
+      <div className="space-y-3 rounded-2xl border border-line bg-white p-3 sm:p-4">
+        <div className="relative">
+          <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-ink-soft" />
+          <label htmlFor="order-search" className="sr-only">Search orders</label>
+          <input
+            id="order-search"
+            type="search"
+            value={search}
+            onChange={e => {
+              setSearch(e.target.value)
+              setPage(0)
+            }}
+            placeholder="Search by order number, customer name or phone"
+            className={cn(controlClass, 'pl-11')}
+          />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           <div>
-            <label htmlFor="filter-method" className="text-sm font-semibold">
-              Payment method
-            </label>
+            <label htmlFor="filter-method" className="sr-only">Payment method</label>
             <select
               id="filter-method"
               value={methodFilter}
-              onChange={e => setMethodFilter(e.target.value as 'all' | PaymentMethod)}
-              className="h-11 w-full rounded-xl border border-field bg-white px-3"
+              onChange={e => {
+                setMethodFilter(e.target.value as 'all' | PaymentMethod)
+                setPage(0)
+              }}
+              className={controlClass}
             >
-              <option value="all">All</option>
+              <option value="all">All payment methods</option>
               {METHODS.map(m => (
                 <option key={m} value={m}>{paymentMethodLabel(m, 'admin')}</option>
               ))}
@@ -458,190 +425,225 @@ export default function AdminOrdersPage() {
           </div>
 
           <div>
-            <label htmlFor="filter-payment" className="text-sm font-semibold">
-              Payment status
-            </label>
+            <label htmlFor="filter-payment" className="sr-only">Payment status</label>
             <select
               id="filter-payment"
               value={payFilter}
-              onChange={e => setPayFilter(e.target.value as 'all' | PaymentStatus)}
-              className="h-11 w-full rounded-xl border border-field bg-white px-3"
+              onChange={e => {
+                setPayFilter(e.target.value as 'all' | PaymentStatus)
+                setPage(0)
+              }}
+              className={controlClass}
             >
-              <option value="all">All</option>
+              <option value="all">All payment statuses</option>
               {PAY_STATUSES.map(st => (
                 <option key={st} value={st}>{PAYMENT_LABEL[st]}</option>
               ))}
             </select>
           </div>
+
+          <div>
+            <label htmlFor="filter-date" className="sr-only">Delivery date</label>
+            <select
+              id="filter-date"
+              value={dateFilter}
+              onChange={e => {
+                setDateFilter(e.target.value as DateFilter)
+                setPage(0)
+              }}
+              className={controlClass}
+            >
+              {(Object.keys(DATE_LABEL) as DateFilter[]).map(d => (
+                <option key={d} value={d}>{DATE_LABEL[d]}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="sort-orders" className="sr-only">Sort by</label>
+            <select
+              id="sort-orders"
+              value={sort}
+              onChange={e => {
+                setSort(e.target.value as SortKey)
+                setPage(0)
+              }}
+              className={controlClass}
+            >
+              {(Object.keys(SORT_LABEL) as SortKey[]).map(s => (
+                <option key={s} value={s}>Sort: {SORT_LABEL[s]}</option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        {error && (
-          <p role="alert" className="text-tomato-700">
-            {error}
-          </p>
+        {dateFilter === 'custom' && (
+          <div className="max-w-xs">
+            <label htmlFor="custom-date" className="text-sm font-semibold">Delivery date</label>
+            <input
+              id="custom-date"
+              type="date"
+              value={customDate}
+              onChange={e => {
+                setCustomDate(e.target.value)
+                setPage(0)
+              }}
+              className={controlClass}
+            />
+          </div>
         )}
+      </div>
 
-        {loading && <p>Loading orders...</p>}
-
-        {!loading && visible.length === 0 && !error && (
-          <p className="rounded-xl bg-white p-5">
-            {orders.length === 0 ? 'No orders found.' : 'No orders match these filters.'}
-          </p>
-        )}
-
-        <div className="space-y-4">
-          {visible.map(order => (
-            <section
-              key={order.id}
-              className="space-y-3 rounded-2xl border border-line bg-white p-4"
-            >
-              <div className="flex flex-wrap justify-between gap-2">
-                <h2 className="font-bold">
-                  Order #{order.order_no ?? order.id.slice(0, 8)}
-                </h2>
-
-                <span className="text-sm text-ink-soft">
-                  {new Date(order.created_at).toLocaleString()}
-                </span>
-              </div>
-
-              {order.status === 'cancelled' && (
-                <CancelledBanner order={order} info={cancellations[order.id]} />
+      {/* Status tabs with counts */}
+      <div
+        role="group"
+        aria-label="Filter by delivery status"
+        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0"
+      >
+        {(['all', ...ALL_STATUSES] as StatusTab[]).map(s => {
+          const active = tab === s
+          return (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={active}
+              onClick={() => {
+                setTab(s)
+                setPage(0)
+              }}
+              className={cn(
+                'inline-flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors',
+                active
+                  ? 'border-leaf-600 bg-leaf-600 text-white'
+                  : 'border-line bg-white text-ink hover:border-field hover:bg-leaf-50'
               )}
-
-              <div className="space-y-1 text-sm">
-                <p>
-                  <strong>Customer:</strong> {order.customer_name}
-                </p>
-
-                <p>
-                  <strong>Phone:</strong> {order.phone}
-                </p>
-
-                <p>
-                  <strong>Address:</strong> {order.address}
-                </p>
-
-                <p>
-                  <strong>Delivery:</strong>{' '}
-                  {order.delivery_date ?? 'Not specified'} ·{' '}
-                  {SLOT_LABEL[order.delivery_slot]}
-                </p>
-
-                <p className="flex flex-wrap items-center gap-2">
-                  <strong>Payment:</strong>
-                  {order.payment_status ? (
-                    <PaymentBadge
-                      method={order.payment_method}
-                      status={order.payment_status}
-                      variant="admin"
-                    />
-                  ) : (
-                    paymentMethodLabel(order.payment_method, 'admin')
-                  )}
-                  {order.payment_method === 'razorpay' && order.razorpay_payment_id && (
-                    <CopyId id={order.razorpay_payment_id} />
-                  )}
-                </p>
-
-                <p>
-                  <strong>Notes:</strong>{' '}
-                  {order.notes || 'None'}
-                </p>
-              </div>
-
-              <hr />
-
-              <h3 className="font-semibold">
-                Ordered products
-              </h3>
-
-              <ul className="space-y-2 text-sm">
-                {order.order_items.map(item => (
-                  <li
-                    key={item.id}
-                    className="flex justify-between gap-2"
-                  >
-                    <span>
-                      {item.product_name} × {item.qty}
-                    </span>
-
-                    <span>
-                      ₹{item.price * item.qty}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-
-              <p className="flex justify-between font-bold">
-                <span>Total amount</span>
-                <span>₹{order.total}</span>
-              </p>
-
-              <hr />
-
-              <div className="space-y-2">
-                <label
-                  htmlFor={`status-${order.id}`}
-                  className="font-semibold"
-                >
-                  Delivery status
-                </label>
-
-                {order.status === 'cancelled' || order.status === 'delivered' ? (
-                  <p
-                    id={`status-${order.id}`}
-                    className={`rounded-xl px-3 py-2 font-semibold ${
-                      order.status === 'cancelled'
-                        ? 'bg-red-100 text-tomato-700'
-                        : 'bg-leaf-100 text-leaf-700'
-                    }`}
-                  >
-                    {STATUS_LABEL[order.status]}
-                  </p>
-                ) : (
-                  <select
-                    id={`status-${order.id}`}
-                    value={order.status}
-                    disabled={saving === order.id}
-                    onChange={e => {
-                      const next = e.target.value as OrderStatus
-                      if (next === 'cancelled') setCancelTarget(order)
-                      else void changeStatus(order.id, next)
-                    }}
-                    className="h-11 w-full rounded-xl border border-field bg-white px-3"
-                  >
-                    {nextStatuses(order.status).map(status => (
-                      <option key={status} value={status}>
-                        {status === 'cancelled' ? 'Cancel order…' : STATUS_LABEL[status]}
-                      </option>
-                    ))}
-                  </select>
+            >
+              {s === 'all' ? 'All' : STATUS_LABEL[s]}
+              <span
+                className={cn(
+                  'min-w-5 rounded-full px-1.5 text-center text-xs leading-5',
+                  active ? 'bg-white/20 text-white' : 'bg-leaf-100 text-leaf-700'
                 )}
+              >
+                {counts[s] ?? 0}
+              </span>
+            </button>
+          )
+        })}
+      </div>
 
-                {saving === order.id && (
-                  <p className="text-sm">
-                    Updating status...
-                  </p>
-                )}
-              </div>
+      {error && (
+        <p role="alert" className="rounded-xl bg-red-100 p-3 text-sm font-semibold text-tomato-700">
+          {error}
+        </p>
+      )}
 
-              <hr />
-
-              <PaymentPanel
-                order={order}
-                history={payments[order.id] ?? []}
-                onChanged={paymentChanged}
-                onRefunded={refundDone}
-              />
-            </section>
+      {/* List */}
+      {loading && orders.length === 0 ? (
+        <div className="space-y-2" aria-busy="true" aria-label="Loading orders">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="h-16 animate-pulse rounded-2xl bg-white" />
           ))}
         </div>
-      </div>
+      ) : showEmpty ? (
+        <div className="rounded-2xl border border-line bg-white px-5 py-10 text-center">
+          <p className="font-semibold">
+            {orders.length === 0 ? 'No orders yet' : 'No orders match these filters'}
+          </p>
+          <p className="mt-1 text-sm text-ink-soft">
+            {orders.length === 0
+              ? 'New orders will appear here as soon as customers place them.'
+              : 'Try a different search or clear the filters.'}
+          </p>
+          {filtersActive && (
+            <button type="button" onClick={clearFilters} className={cn(btnSecondary, 'mt-4')}>
+              Clear filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <OrdersTable
+          orders={rows}
+          now={now}
+          today={today}
+          savingId={saving}
+          onOpen={o => setSelectedId(o.id)}
+          onAdvance={advance}
+        />
+      )}
+
+      {/* Pagination */}
+      {filtered.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p className="text-ink-soft">
+            Showing {from}–{to} of {filtered.length}
+            {filtersActive && (
+              <>
+                {' · '}
+                <button type="button" onClick={clearFilters} className="link">Clear filters</button>
+              </>
+            )}
+          </p>
+
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2 text-ink-soft">
+              Per page
+              <select
+                value={pageSize}
+                onChange={e => {
+                  setPageSize(Number(e.target.value))
+                  setPage(0)
+                }}
+                className="h-10 rounded-lg border border-field bg-white px-2 text-ink"
+              >
+                {PAGE_SIZES.map(n => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPage(current - 1)}
+                disabled={current === 0}
+                className={cn(btnSecondary, '!h-10 px-3')}
+              >
+                Previous
+              </button>
+              <span className="min-w-16 text-center text-ink-soft">
+                {current + 1} / {pages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage(current + 1)}
+                disabled={current >= pages - 1}
+                className={cn(btnSecondary, '!h-10 px-3')}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <OrderDetailDrawer
+        order={selected}
+        today={today}
+        cancellation={selected ? cancellations[selected.id] : undefined}
+        payments={selected ? (payments[selected.id] ?? []) : []}
+        saving={selected !== null && saving === selected.id}
+        notice={selectedId ? toast : null}
+        onDismissNotice={dismissToast}
+        onClose={closeDrawer}
+        onChangeStatus={requestStatus}
+        onPaymentChanged={paymentChanged}
+        onRefunded={refundDone}
+      />
 
       <ConfirmDialog
         open={cancelTarget !== null}
-        title={`Cancel order${cancelTarget?.order_no ? ` #${cancelTarget.order_no}` : ''}?`}
+        title={`Cancel order${cancelTarget ? ` ${orderLabel(cancelTarget)}` : ''}?`}
         message={
           cancelTarget && isPaidOnline(cancelTarget)
             ? 'Stock will be returned. The customer paid online, so you must also refund the payment afterwards. This cannot be undone.'
@@ -654,10 +656,12 @@ export default function AdminOrdersPage() {
         onConfirm={() => {
           const target = cancelTarget
           setCancelTarget(null)
-          if (target) void changeStatus(target.id, 'cancelled')
+          if (target) void changeStatus(target, 'cancelled')
         }}
         onCancel={() => setCancelTarget(null)}
       />
+
+      {!selectedId && toast && <Toast toast={toast} onClose={dismissToast} />}
     </main>
   )
 }

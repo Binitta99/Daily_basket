@@ -5,13 +5,15 @@ interface Props {
   open: boolean
   title: string
   subtitle?: string
+  /** panel width: md (default, forms) or lg (order details) */
+  size?: 'md' | 'lg'
   onClose: () => void
   children: ReactNode
 }
 
 // Slide-over panel built on the native <dialog>: focus is trapped, Escape closes it
 // and the page behind is inert. Children decide their own scroll areas and footer.
-export default function Drawer({ open, title, subtitle, onClose, children }: Props) {
+export default function Drawer({ open, title, subtitle, size = 'md', onClose, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
@@ -43,7 +45,7 @@ export default function Drawer({ open, title, subtitle, onClose, children }: Pro
       onClick={e => {
         if (e.target === ref.current) onClose() // click on the dimmed backdrop
       }}
-      className="drawer fixed inset-y-0 left-auto right-0 m-0 h-svh max-h-none w-full max-w-md overflow-hidden bg-white p-0 text-ink shadow-2xl backdrop:bg-ink/40 backdrop:backdrop-blur-[2px]"
+      className={`drawer fixed inset-y-0 left-auto right-0 m-0 h-svh max-h-none w-full ${size === 'lg' ? 'max-w-xl' : 'max-w-md'} overflow-hidden bg-white p-0 text-ink shadow-2xl backdrop:bg-ink/40 backdrop:backdrop-blur-[2px]`}
     >
       <div className="flex h-full flex-col">
         <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
