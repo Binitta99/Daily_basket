@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { isValidEmail, MIN_PASSWORD_LENGTH } from '../auth/validation'
 import { AuthShell } from '../components/AuthShell'
-import { AlertIcon, MailIcon, SpinnerIcon } from '../components/icons'
+import { AlertIcon, LockIcon, MailIcon, SpinnerIcon, UserIcon } from '../components/icons'
 import { PasswordField } from '../components/PasswordField'
 import { TextField } from '../components/TextField'
 
@@ -111,6 +111,7 @@ export default function SignupPage() {
           name="name"
           autoComplete="name"
           placeholder="Your name"
+          leading={<UserIcon className="size-5" />}
           autoFocus
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
@@ -126,6 +127,7 @@ export default function SignupPage() {
           autoCapitalize="none"
           spellCheck={false}
           placeholder="name@example.com"
+          leading={<MailIcon className="size-5" />}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           error={fieldErrors.email}
@@ -136,6 +138,7 @@ export default function SignupPage() {
           name="new-password"
           autoComplete="new-password"
           placeholder="Create a password"
+          leading={<LockIcon className="size-5" />}
           showStrength
           value={password}
           onChange={(e) => setPassword(e.target.value)}
