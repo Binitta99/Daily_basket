@@ -7,15 +7,15 @@ import PendingOrders from '../components/PendingOrders'
 import {
   loadCancelRequests,
   loadOrders,
-  reorder,
+  planReorder,
   requestCancellation,
   SLOT_LABEL,
   STATUS_LABEL,
   STATUS_STEPS,
   type CancelRequest,
   type OrderRow,
-  type ReorderResult,
 } from '../lib/Orders'
+import type { CheckoutState, OrderStatus } from '../types'
 import { syncQueuedOrders } from '../lib/offlineQueue'
 import {
   cancelConfirmText,
@@ -25,11 +25,75 @@ import {
   isPaidOnline,
   refundMessage
 } from '../lib/Payments'
-import { useCart } from '../lib/useCart'
 import { useAuth } from '../auth/useAuth'
 import { ORDERS_CACHE_PREFIX } from '../lib/clearUserData'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
+const ACTIVE: OrderStatus[] = ['placed', 'confirmed', 'packed', 'out_for_delivery']
+
+const STATUS_STYLE: Record<OrderStatus, string> = {
+  placed: 'bg-amber-100 text-amber-900',
+  confirmed: 'bg-amber-100 text-amber-900',
+  packed: 'bg-sky-100 text-sky-900',
+  out_for_delivery: 'bg-indigo-100 text-indigo-900',
+  delivered: 'bg-leaf-100 text-leaf-700',
+  cancelled: 'bg-red-100 text-tomato-700',
+}
+
+/** "Milk" or "Milk + 2 more": the order is named by what is in it, not by a number. */
+function orderTitle(o: OrderRow) {
+  const [first, ...rest] = o.order_items
+  if (!first) return 'Your order'
+  return rest.length ? `${first.product_name} + ${rest.length} more` : first.product_name
+}
+
+function formatPlaced(iso: string) {
+  return new Date(iso).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+function formatDelivery(date: string | null) {
+  if (!date) return ''
+  return new Date(`${date}T12:00:00`).toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  })
+}
+
+const iconProps = {
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  'aria-hidden': true,
+}
+
+const CheckIcon = () => (
+  <svg {...iconProps} strokeWidth={3.5} className="size-3.5">
+    <path d="m5 12 5 5 9-10" />
+  </svg>
+)
+const TruckIcon = () => (
+  <svg {...iconProps} className="size-4 text-leaf-700">
+    <path d="M3 6h11v10H3zM14 10h4l3 3v3h-7" />
+    <circle cx="7.5" cy="17.5" r="1.8" />
+    <circle cx="17.5" cy="17.5" r="1.8" />
+  </svg>
+)
+const RepeatIcon = () => (
+  <svg {...iconProps} className="size-4">
+    <path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" />
+  </svg>
+)
+
 /** Cancel area for a confirmed or packed order: ask, wait, or see the answer. */
 function CancelRequestArea({
   order,
@@ -90,10 +154,6 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
   const [busyId, setBusyId] = useState('')
-  const [reorderInfo, setReorderInfo] = useState<{
-    orderNo: number | null
-    result: ReorderResult
-  } | null>(null)
   const [cancelTarget, setCancelTarget] = useState<OrderRow | null>(null)
   const [cancelling, setCancelling] = useState(false)
   const [cancelMsg, setCancelMsg] = useState('')
@@ -101,7 +161,6 @@ export default function OrdersPage() {
   const [requestTarget, setRequestTarget] = useState<OrderRow | null>(null)
   const [requesting, setRequesting] = useState(false)
   const [requestError, setRequestError] = useState('')
-  const { refresh: refreshCart } = useCart()
   const { user } = useAuth()
   // How many of this user's orders are still waiting to be sent
 const pendingCount = useLiveQuery(
@@ -187,26 +246,30 @@ useEffect(() => {
     }
   }
 
+  // Reorder skips the cart: it opens checkout (address, slot, payment) with these items
   async function onReorder(order: OrderRow) {
     setBusyId(order.id)
-    setReorderInfo(null)
     setNotice('')
+    setCancelMsg('')
     try {
-      const result = await reorder(order.id)
-      await refreshCart() // so the cart page shows the new items
+      const plan = await planReorder(order)
 
-      if (result.added === 0) {
-        setReorderInfo({ orderNo: order.order_no, result })
+      if (plan.items.length === 0) {
+        setNotice(plan.notice || 'These items are not available right now.')
         return
       }
-      // everything went in unchanged: go straight to the cart
-      if (result.clean) {
-        navigate('/cart')
-        return
-      }
-      // something changed (stock, price, unavailable): show it first
-      setReorderInfo({ orderNo: order.order_no, result })
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+
+      const state: CheckoutState =
+        plan.items.length === 1
+          ? {
+              buyNow: plan.items[0].product,
+              buyNowQty: plan.items[0].qty,
+              reorderNotice: plan.notice,
+              fromOrders: true,
+            }
+          : { reorderItems: plan.items, reorderNotice: plan.notice, fromOrders: true }
+
+      navigate('/checkout', { state })
     } catch (e) {
       setNotice(navigator.onLine ? (e as Error).message : 'Reorder needs an internet connection.')
     } finally {
@@ -243,155 +306,223 @@ useEffect(() => {
     }
   }
 
+  const inProgress = orders.filter(o => ACTIVE.includes(o.status))
+  const past = orders.filter(o => !ACTIVE.includes(o.status))
+
+  function renderCard(o: OrderRow) {
+    const cancelled = o.status === 'cancelled'
+    const delivered = o.status === 'delivered'
+    // "confirmed" sits between placed and packed on the progress bar
+    const step = STATUS_STEPS.indexOf(o.status === 'confirmed' ? 'placed' : o.status)
+    const count = o.order_items.reduce((n, i) => n + i.qty, 0)
+
+    return (
+      <li
+        key={o.id}
+        className="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_1px_2px_rgb(15_42_28/0.04),0_8px_24px_-16px_rgb(15_42_28/0.25)]"
+      >
+        {/* Header: what was ordered, when, and the total */}
+        <div className="flex items-start justify-between gap-3 p-4 pb-3">
+          <div className="min-w-0">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${STATUS_STYLE[o.status]}`}
+            >
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+              {STATUS_LABEL[o.status]}
+            </span>
+            <h2 className="mt-2 truncate text-base font-bold">{orderTitle(o)}</h2>
+            <p className="text-sm text-ink-soft">
+              {count} {count === 1 ? 'item' : 'items'} · {formatPlaced(o.created_at)}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-lg font-extrabold">₹{o.total}</p>
+            <div className="mt-1">
+              <PaymentBadge method={o.payment_method} status={o.payment_status} />
+            </div>
+          </div>
+        </div>
+
+        {/* Products with pictures */}
+        <ul className="divide-y divide-line border-y border-line bg-leaf-50/60">
+          {o.order_items.map(i => (
+            <li key={i.id} className="flex items-center gap-3 px-4 py-3">
+              {i.image_url ? (
+                <img
+                  src={i.image_url}
+                  alt=""
+                  loading="lazy"
+                  className="size-14 shrink-0 rounded-xl border border-line bg-white object-cover"
+                />
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className="grid size-14 shrink-0 place-items-center rounded-xl bg-leaf-100 text-xl font-bold text-leaf-700"
+                >
+                  {i.product_name[0]}
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold">{i.product_name}</p>
+                <p className="text-sm text-ink-soft">
+                  {i.unit ? `${i.unit} · ` : ''}Qty {i.qty}
+                </p>
+              </div>
+              <p className="font-semibold">₹{i.price * i.qty}</p>
+            </li>
+          ))}
+        </ul>
+
+        <div className="space-y-3 p-4">
+          {/* Delivery */}
+          {(o.delivery_date || o.delivery_slot) && !cancelled && (
+            <p className="flex items-center gap-2 text-sm">
+              <TruckIcon />
+              <span className="text-ink-soft">{delivered ? 'Delivered for' : 'Delivery'}</span>
+              <span className="font-semibold">
+                {formatDelivery(o.delivery_date)}
+                {o.delivery_slot ? ` · ${SLOT_LABEL[o.delivery_slot]}` : ''}
+              </span>
+            </p>
+          )}
+
+          {cancelled ? (
+            <p role="status" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-tomato-700">
+              {cancelledOrderNotice(o)}
+            </p>
+          ) : (
+            <ol className="flex pt-1" aria-label="Order progress">
+              {STATUS_STEPS.map((st, idx) => {
+                const done = delivered || idx < step
+                const current = !delivered && idx === step
+                return (
+                  <li
+                    key={st}
+                    aria-current={current ? 'step' : undefined}
+                    className="relative flex flex-1 flex-col items-center gap-1.5 text-center"
+                  >
+                    {idx > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute left-[-50%] right-[50%] top-[11px] h-0.5 ${
+                          idx <= step || delivered ? 'bg-leaf-600' : 'bg-line'
+                        }`}
+                      />
+                    )}
+                    <span
+                      className={`relative z-10 grid size-6 place-items-center rounded-full border-2 ${
+                        done
+                          ? 'border-leaf-600 bg-leaf-600 text-white'
+                          : current
+                            ? 'border-leaf-600 bg-white ring-4 ring-leaf-600/15'
+                            : 'border-line bg-white'
+                      }`}
+                    >
+                      {done ? (
+                        <CheckIcon />
+                      ) : current ? (
+                        <span className="size-2 rounded-full bg-leaf-600" />
+                      ) : null}
+                    </span>
+                    <span
+                      className={`text-[11px] leading-tight ${
+                        done || current ? 'font-semibold text-ink' : 'text-ink-soft'
+                      }`}
+                    >
+                      {STATUS_LABEL[st]}
+                    </span>
+                  </li>
+                )
+              })}
+            </ol>
+          )}
+
+          <CancelRequestArea
+            order={o}
+            request={requests[o.id]}
+            onRequest={target => {
+              setRequestError('')
+              setRequestTarget(target)
+            }}
+          />
+
+          <div className="flex gap-2 pt-1">
+            {o.status === 'placed' && (
+              <button
+                type="button"
+                onClick={() => setCancelTarget(o)}
+                className="h-11 flex-1 rounded-xl border border-field font-semibold text-tomato-700 hover:bg-red-50"
+              >
+                Cancel order
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busyId === o.id}
+              onClick={() => void onReorder(o)}
+              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-leaf-600 font-bold text-white shadow-sm hover:bg-leaf-700 disabled:cursor-progress disabled:opacity-75"
+            >
+              <RepeatIcon />
+              {busyId === o.id ? 'Opening…' : 'Reorder'}
+            </button>
+          </div>
+        </div>
+      </li>
+    )
+  }
+
   return (
-    <main className="mx-auto max-w-xl space-y-4 p-4">
+    <main className="mx-auto max-w-2xl space-y-5 p-4">
       <Link to="/products" className="link inline-flex min-h-11 items-center">
         ← Products
       </Link>
-      <h1 className="text-2xl font-bold">Your orders</h1>
+      <div>
+        <h1 className="text-3xl font-extrabold tracking-tight">Your orders</h1>
+        <p className="text-sm text-ink-soft">Track deliveries and reorder your favourites.</p>
+      </div>
 
       {state?.placed && (
-        <p role="status" className="rounded-xl bg-leaf-100 p-3">
-          Order placed{state.orderNo ? ` (#${state.orderNo})` : ''}. Thank you!
+        <p role="status" className="rounded-xl bg-leaf-100 p-3 font-semibold text-leaf-700">
+          Order placed. Thank you!
         </p>
       )}
-    
+
       {cancelMsg && (
         <p role="status" className="rounded-xl bg-leaf-100 p-3">{cancelMsg}</p>
       )}
-      {notice && <p role="status" className="text-sm text-ink-soft">{notice}</p>}
-
-      {reorderInfo && (
-        <section
-          role="status"
-          className="space-y-2 rounded-2xl border border-line bg-amber-50 p-4 text-sm"
-        >
-          <p className="font-bold">
-            {reorderInfo.result.added > 0
-              ? `Reorder of #${reorderInfo.orderNo ?? ''}: ${reorderInfo.result.added} item(s) added to your cart`
-              : `Reorder of #${reorderInfo.orderNo ?? ''}: nothing could be added`}
-          </p>
-          <ul className="space-y-1">
-            {reorderInfo.result.lines.map((l, idx) => (
-              <li key={l.product_id ?? idx}>
-                <span className="font-semibold">{l.name}</span>
-                {l.status === 'added' && ` – added ${l.added}`}
-                {l.status === 'reduced' &&
-                  ` – only ${l.cartQty} in your cart (wanted ${l.requested}; limited by stock or max per order)`}
-                {l.status === 'out_of_stock' && ' – out of stock right now'}
-                {l.status === 'unavailable' && ' – no longer available'}
-                {l.priceChanged && l.newPrice !== null && (
-                  <span className="text-tomato-700">
-                    {' '}· price changed ₹{l.oldPrice} → ₹{l.newPrice}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-          <div className="flex gap-4 pt-1">
-            {reorderInfo.result.added > 0 && (
-              <Link to="/cart" className="link font-semibold">
-                Go to cart
-              </Link>
-            )}
-            <button type="button" className="link" onClick={() => setReorderInfo(null)}>
-              Dismiss
-            </button>
-          </div>
-        </section>
-      )}
+      {notice && <p role="status" className="rounded-xl bg-amber-100 p-3 text-sm text-amber-900">{notice}</p>}
 
       <PendingOrders onOrderAppeared={() => void load()} />
 
-      {loading && <p>Loading…</p>}
-      {!loading && orders.length === 0 && <p>No orders yet.</p>}
+      {loading && <p className="text-ink-soft">Loading…</p>}
+      {!loading && orders.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-line p-8 text-center">
+          <p className="font-bold">No orders yet</p>
+          <p className="mt-1 text-sm text-ink-soft">Your orders will show up here.</p>
+          <Link to="/products" className="link mt-3 inline-flex min-h-11 items-center">
+            Start shopping
+          </Link>
+        </div>
+      )}
 
-      <ul className="space-y-3">
-        {orders.map((o) => {
-          const cancelled = o.status === 'cancelled'
-          // "confirmed" sits between placed and packed on the progress bar
-          const step = STATUS_STEPS.indexOf(o.status === 'confirmed' ? 'placed' : o.status)
-          return (
-            <li key={o.id} className="space-y-2 rounded-2xl border border-line bg-white p-4">
-              <div className="flex justify-between">
-                <p className="font-bold">Order {o.order_no ? `#${o.order_no}` : ''}</p>
-                <p className="font-bold">₹{o.total}</p>
-              </div>
-              <p className="text-sm text-ink-soft">
-                {new Date(o.created_at).toLocaleString()}
-                {o.delivery_date ? ` · Delivery ${o.delivery_date}` : ''}
-                {o.delivery_slot ? ` · ${SLOT_LABEL[o.delivery_slot]}` : ''}
-              </p>
+      {inProgress.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-bold uppercase tracking-wide text-ink-soft">In progress</h2>
+          <ul className="space-y-4">{inProgress.map(renderCard)}</ul>
+        </section>
+      )}
 
-              <p className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold">Status: {STATUS_LABEL[o.status]}</span>
-                <PaymentBadge method={o.payment_method} status={o.payment_status} />
-              </p>
-              {cancelled && (
-                <p role="status" className="rounded-xl bg-red-100 p-3 text-sm font-semibold text-tomato-700">
-                  {cancelledOrderNotice(o)}
-                </p>
-              )}
-              {!cancelled && (
-              <ol className="flex gap-1 text-xs" aria-label="Order progress">
-                {STATUS_STEPS.map((s, i) => (
-                  <li
-                    key={s}
-                    className={`flex-1 rounded-lg px-1 py-1 text-center ${
-                      i <= step ? 'bg-leaf-700 text-white' : 'bg-leaf-100 text-ink-soft'
-                    }`}
-                  >
-                    {STATUS_LABEL[s]}
-                  </li>
-                ))}
-              </ol>
-              )}
-
-              <ul className="text-sm">
-                {o.order_items.map((i) => (
-                  <li key={i.id} className="flex justify-between">
-                    <span>{i.product_name} × {i.qty}</span>
-                    <span>₹{i.price * i.qty}</span>
-                  </li>
-                ))}
-              </ul>
-
-              <button
-                type="button"
-                disabled={busyId === o.id}
-                onClick={() => void onReorder(o)}
-                className="btn-primary"
-              >
-                {busyId === o.id ? 'Adding…' : 'Reorder'}
-              </button>
-
-              {o.status === 'placed' && (
-                <button
-                  type="button"
-                  onClick={() => setCancelTarget(o)}
-                  className="h-11 w-full rounded-xl border border-field font-semibold text-tomato-700"
-                >
-                  Cancel order
-                </button>
-              )}
-
-              <CancelRequestArea
-                order={o}
-                request={requests[o.id]}
-                onRequest={target => {
-                  setRequestError('')
-                  setRequestTarget(target)
-                }}
-              />
-            </li>
-          )
-        })}
-      </ul>
+      {past.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-bold uppercase tracking-wide text-ink-soft">Past orders</h2>
+          <ul className="space-y-4">{past.map(renderCard)}</ul>
+        </section>
+      )}
 
       <CancelRequestDialog
         key={requestTarget?.id ?? 'none'}
         open={requestTarget !== null}
-        orderLabel={requestTarget?.order_no ? `#${requestTarget.order_no}` : ''}
+        orderLabel=""
         busy={requesting}
         error={requestError}
         onSubmit={reason => void onRequestCancel(reason)}
@@ -400,7 +531,7 @@ useEffect(() => {
 
       <ConfirmDialog
         open={cancelTarget !== null}
-        title={`Cancel order${cancelTarget?.order_no ? ` #${cancelTarget.order_no}` : ''}?`}
+        title="Cancel this order?"
         message={
           cancelTarget
             ? cancelConfirmText(isPaidOnline(cancelTarget), Number(cancelTarget.total))

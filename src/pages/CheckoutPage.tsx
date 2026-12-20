@@ -87,11 +87,19 @@ export default function CheckoutPage() {
   // Set when one cart row's "Buy" button was used: only those items are ordered
   const onlyCartIds = checkoutState?.cartProductIds ?? null
 
-  const [buyNowQty, setBuyNowQty] = useState(1)
+  // Reorder: items come from a past order, the cart is not used
+  const reorderItems = checkoutState?.reorderItems ?? null
+  const reorderNotice = checkoutState?.reorderNotice ?? ''
+  const fromOrders = checkoutState?.fromOrders ?? false
+  const fromCart = !buyNowProduct && !reorderItems
+
+  const [buyNowQty, setBuyNowQty] = useState(checkoutState?.buyNowQty ?? 1)
 
   const items = buyNowProduct
     ? [toCartItem(buyNowProduct, buyNowQty)]
-    : onlyCartIds
+    : reorderItems
+      ? reorderItems.map(r => toCartItem(r.product, r.qty))
+      : onlyCartIds
       ? cartItems.filter(i => onlyCartIds.includes(i.product_id))
       : cartItems
 
@@ -132,8 +140,11 @@ export default function CheckoutPage() {
   const rzpRef = useRef<RazorpayInstance | null>(null)
   const sessionRef = useRef('') // session the callbacks may still act on
 
+  // The payment server takes the cart or one product, so a multi-item reorder pays on delivery
+  const onlineBlocked = reorderItems !== null
+
   // Connection dropped: fall back to cash on delivery
-  if (!online && method === 'razorpay') setMethod('cod')
+  if ((!online || onlineBlocked) && method === 'razorpay') setMethod('cod')
 
   // Closing the page closes the Razorpay window
   useEffect(() => () => rzpRef.current?.close(), [])
@@ -322,7 +333,7 @@ export default function CheckoutPage() {
 
     // Save order offline
     async function saveOffline() {
-      await queueOrder(payload, !buyNowProduct)
+      await queueOrder(payload, fromCart)
 
       navigate('/orders', {
         replace: true,
@@ -338,8 +349,8 @@ export default function CheckoutPage() {
 
       const orderNo = await placeOrder(payload)
 
-      // Clear cart after successful order
-      if (!buyNowProduct) {
+      // Clear cart after successful order (never for Buy now or Reorder)
+      if (fromCart) {
         try {
           await removeFromCart(items.map(i => i.product_id))
           await refresh()
@@ -433,7 +444,7 @@ export default function CheckoutPage() {
 
       if (res.status === 'completed') {
         // the server removed only the ordered items from the cart
-        if (!buyNowProduct) await refresh()
+        if (fromCart) await refresh()
         navigate('/orders', {
           replace: true,
           state: { placed: true, orderNo: res.order_no ?? null }
@@ -453,6 +464,10 @@ export default function CheckoutPage() {
   // Cart and Buy now share this path; only `source` differs
   async function placeOnlineOrder() {
     if (payLock.current) return
+    if (onlineBlocked) {
+      setError('Online payment is not available for this reorder. Choose cash on delivery.')
+      return
+    }
     payLock.current = true
     setBusy(true)
 
@@ -467,7 +482,7 @@ export default function CheckoutPage() {
 
     try {
       // The server reads the cart from the database: send waiting offline edits first
-      if (!buyNowProduct) await flushCartOps()
+      if (fromCart) await flushCartOps()
 
       const session = await createRazorpayOrder({
         source: buyNowProduct ? 'buy_now' : 'cart',
@@ -533,13 +548,19 @@ export default function CheckoutPage() {
     <main inert={pay !== null} className="mx-auto max-w-xl space-y-5 p-4">
 
       <Link
-        to={buyNowProduct ? '/products' : '/cart'}
+        to={fromOrders ? '/orders' : buyNowProduct ? '/products' : '/cart'}
         className="link inline-flex min-h-11 items-center"
       >
-        ← {buyNowProduct ? 'Products' : 'Cart'}
+        ← {fromOrders ? 'Orders' : buyNowProduct ? 'Products' : 'Cart'}
       </Link>
 
       <h1 className="text-2xl font-bold">Checkout</h1>
+
+      {reorderNotice && (
+        <p role="status" className="rounded-xl bg-amber-100 p-3 text-sm text-amber-900">
+          {reorderNotice}
+        </p>
+      )}
 
       {/* Your items */}
       <section className="rounded-2xl border border-line bg-white p-4">
@@ -772,21 +793,21 @@ export default function CheckoutPage() {
           {PAY_TEXT.codLabel}
         </label>
 
-        <label className={`${row} ${online ? '' : 'opacity-50'}`}>
+        <label className={`${row} ${online && !onlineBlocked ? '' : 'opacity-50'}`}>
           <input
             type="radio"
             name="pay"
             checked={method === 'razorpay'}
-            disabled={!online}
+            disabled={!online || onlineBlocked}
             onChange={() => chooseMethod('razorpay')}
-            aria-describedby={online ? undefined : 'pay-offline'}
+            aria-describedby={online && !onlineBlocked ? undefined : 'pay-offline'}
           />
           {PAY_TEXT.razorpayLabel}
         </label>
 
-        {!online && (
+        {(!online || onlineBlocked) && (
           <p id="pay-offline" className="text-sm text-ink-soft">
-            {PAY_TEXT.offlineHint}
+            {!online ? PAY_TEXT.offlineHint : 'Online payment is available when reordering a single item.'}
           </p>
         )}
 

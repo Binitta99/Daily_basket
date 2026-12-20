@@ -68,6 +68,7 @@ export interface OrderItem {
   qty: number;
   price: number;
   unit?: string | null;
+  image_url?: string | null;   // filled in from the product when orders are loaded
 }
 
 export interface NewOrder {          // what checkout sends (also queued offline)
@@ -84,4 +85,12 @@ export interface CheckoutState {
   buyNow?: Product;
   /** Cart checkout for only these products (the "Buy" button on a cart row). Omit for the whole cart. */
   cartProductIds?: string[];
+  /** Starting quantity for `buyNow` (used by Reorder). */
+  buyNowQty?: number;
+  /** Reorder with several products: only these are ordered, the cart is not used. */
+  reorderItems?: { product: Product; qty: number }[];
+  /** Short note shown at the top of checkout (e.g. an item was out of stock). */
+  reorderNotice?: string;
+  /** Opened from the Orders page, so the back link returns there. */
+  fromOrders?: boolean;
 }

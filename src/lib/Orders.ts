@@ -3,7 +3,8 @@ import type { PaymentStatus } from './Payments'
 import type {
   Order,
   OrderItem,
-  OrderStatus
+  OrderStatus,
+  Product
 } from '../types'
 
 export interface Address {
@@ -121,8 +122,40 @@ export async function placeOrder(
   return (row?.new_order_no as number | undefined) ?? null
 }
 
+interface ProductBits {
+  image_url: string | null
+  unit: string | null
+}
+
+/** Moves the joined product's image and unit onto each order line. */
+function withProductBits(rows: unknown[]): OrderRow[] {
+  type Raw = Omit<OrderRow, 'order_items'> & {
+    order_items: (OrderItem & { products?: ProductBits | ProductBits[] | null })[]
+  }
+
+  return (rows as Raw[]).map(o => ({
+    ...o,
+    order_items: (o.order_items ?? []).map(({ products, ...item }) => {
+      const p = Array.isArray(products) ? products[0] : products
+      return {
+        ...item,
+        image_url: p?.image_url ?? null,
+        unit: item.unit ?? p?.unit ?? null
+      }
+    })
+  }))
+}
+
 // CUSTOMER: Load own orders (RLS must restrict customers)
 export async function loadOrders(): Promise<OrderRow[]> {
+  const withImages = await supabase
+    .from('orders')
+    .select('*, order_items(*, products(image_url, unit))')
+    .order('created_at', { ascending: false })
+
+  if (!withImages.error) return withProductBits(withImages.data ?? [])
+
+  // The orders still show (without pictures) if the product join fails
   const { data, error } = await supabase
     .from('orders')
     .select('*, order_items(*)')
@@ -343,4 +376,54 @@ export async function reorder(orderId: string): Promise<ReorderResult> {
       lines.length > 0 &&
       lines.every(l => l.status === 'added' && !l.priceChanged)
   }
+}
+
+export interface ReorderPlan {
+  /** products that can be ordered again, with the quantity to start with */
+  items: { product: Product; qty: number }[]
+  /** one short sentence about anything that changed, or '' */
+  notice: string
+}
+
+const REORDER_MAX_QTY = 10
+
+// CUSTOMER: Reorder - works out what can be ordered again. Nothing is saved and
+// the cart is not touched: the result goes straight to the checkout page.
+export async function planReorder(order: OrderRow): Promise<ReorderPlan> {
+  const ids = order.order_items
+    .map(i => i.product_id)
+    .filter((id): id is string => !!id)
+
+  const { data, error } = ids.length
+    ? await supabase.from('products').select('*').in('id', ids)
+    : { data: [], error: null }
+
+  if (error) throw new Error(error.message)
+
+  const byId = new Map((data as Product[]).map(p => [p.id, p]))
+  const items: ReorderPlan['items'] = []
+  const problems: string[] = []
+
+  for (const line of order.order_items) {
+    const product = line.product_id ? byId.get(line.product_id) : undefined
+
+    if (!product || !product.is_active) {
+      problems.push(`${line.product_name} is no longer available`)
+      continue
+    }
+    if (product.stock <= 0) {
+      problems.push(`${product.name} is out of stock`)
+      continue
+    }
+
+    const qty = Math.min(line.qty, REORDER_MAX_QTY, product.stock)
+    if (qty < line.qty) problems.push(`${product.name} is limited to ${qty}`)
+    if (Number(product.price) !== Number(line.price)) {
+      problems.push(`${product.name} is now ₹${product.price}`)
+    }
+
+    items.push({ product, qty })
+  }
+
+  return { items, notice: problems.length ? `${problems.join('. ')}.` : '' }
 }
