@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { isValidEmail } from '../auth/validation'
 import { AuthShell } from '../components/AuthShell'
-import { AlertIcon, LockIcon, MailIcon, SpinnerIcon } from '../components/icons'
+import { AlertIcon, SpinnerIcon } from '../components/icons'
 import { PasswordField } from '../components/PasswordField'
 import { TextField } from '../components/TextField'
 
@@ -50,14 +50,14 @@ export default function LoginPage() {
 
   return (
     <AuthShell>
-      <h1 className="text-[34px] font-bold leading-[1.05] tracking-[-0.025em] text-ink">
+      <h1 className="text-[30px] font-bold leading-[1.05] tracking-[-0.025em] text-ink">
         Welcome back
       </h1>
-      <p className="mt-2.5 text-balance text-[17px] text-ink-soft">
+      <p className="mt-2 text-balance text-base text-ink-soft lg:text-[17px]">
         Log in to order, reorder and track your deliveries.
       </p>
 
-      <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
+      <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4 lg:mt-8 lg:space-y-5">
         <TextField
           ref={emailRef}
           label="Email"
@@ -68,8 +68,6 @@ export default function LoginPage() {
           autoCapitalize="none"
           spellCheck={false}
           placeholder="name@example.com"
-          leading={<MailIcon className="size-5" />}
-          autoFocus
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           error={fieldErrors.email}
@@ -80,7 +78,6 @@ export default function LoginPage() {
           name="password"
           autoComplete="current-password"
           placeholder="Your password"
-          leading={<LockIcon className="size-5" />}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           error={fieldErrors.password}
@@ -109,7 +106,7 @@ export default function LoginPage() {
         </button>
       </form>
 
-      <p className="mt-8 text-center text-[16px] text-ink-soft">
+      <p className="mt-6 text-center text-[16px] text-ink-soft lg:mt-8">
         New to DailyBasket?{' '}
         <Link to="/signup" className="link">
           Create an account

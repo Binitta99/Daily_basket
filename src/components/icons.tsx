@@ -94,25 +94,3 @@ export const UserIcon = (p: IconProps) => (
     <circle cx="12" cy="7" r="4" />
   </Icon>
 )
-
-export const LockIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <rect x="4" y="11" width="16" height="10" rx="2.5" />
-    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-  </Icon>
-)
-
-export const LeafIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M5 19c0-8 5-14 15-14 0 10-6 15-14 15" />
-    <path d="M5 19c3-5 6-8 10-10" />
-  </Icon>
-)
-
-export const WalletIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M4 7a2 2 0 0 1 2-2h11v4" />
-    <path d="M4 7v10a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1V10a1 1 0 0 0-1-1H6a2 2 0 0 1-2-2Z" />
-    <circle cx="16" cy="14" r="1.2" />
-  </Icon>
-)
