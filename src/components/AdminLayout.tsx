@@ -35,6 +35,7 @@ export default function AdminLayout() {
   return (
     <div className="min-h-svh bg-leaf-50">
       <AppHeader
+       showNotifications={false}
         profileExtra={
           <AlertSettings
             soundOn={alerts.soundOn}
