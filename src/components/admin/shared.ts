@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 
-/** At or below this many units a product is flagged "Low stock". */
-export const LOW_STOCK_THRESHOLD = 5
+/** At or below this many units a product is flagged "Low stock" (and the admin is alerted). Keep equal to the 10 in migration 012. */
+export const LOW_STOCK_THRESHOLD = 10
 
 export const MAX_IMAGE_MB = 5
 

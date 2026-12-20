@@ -4,3 +4,6 @@ project_id = "daily-basket"
 # webhook signature check instead. All other functions keep JWT verification on.
 [functions.razorpay-webhook]
 verify_jwt = false
+
+[functions.low-stock-push]
+verify_jwt = false
