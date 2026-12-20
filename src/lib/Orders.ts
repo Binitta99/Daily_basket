@@ -179,7 +179,7 @@ export function cancelledBy(note: string | null): CancelledBy {
 /** Customer's own words after "Cancelled by customer: ", if they gave any. */
 export function cancelReasonText(note: string | null): string | null {
   if (!note) return null
-  const m = note.match(/^cancelled by (?:customer|admin):\s*(.+)$/i)
+  const m = note.match(/^cancelled by (?:customer|admin)(?: \(approved by admin\))?:\s*(.+)$/i)
   if (m) return m[1].trim()
   if (/^auto-cancelled:/i.test(note)) return note.replace(/^auto-cancelled:\s*/i, '').trim()
   return null
@@ -200,6 +200,71 @@ export async function loadCancellations(): Promise<Record<string, CancelInfo>> {
     byOrder[r.order_id] ??= { note: r.note, at: r.created_at }
   }
   return byOrder
+}
+
+// ---- Cancellation requests (confirmed / packed orders) -------------------------
+
+export type CancelRequestStatus = 'pending' | 'approved' | 'rejected'
+
+export interface CancelRequest {
+  id: string
+  order_id: string
+  reason: string | null
+  status: CancelRequestStatus
+  admin_note: string | null
+  created_at: string
+  decided_at: string | null
+}
+
+const REQUEST_COLUMNS = 'id, order_id, reason, status, admin_note, created_at, decided_at'
+
+/** Newest request per order; an open (pending) request always wins. */
+function latestPerOrder(rows: CancelRequest[]): Record<string, CancelRequest> {
+  const byOrder: Record<string, CancelRequest> = {}
+  for (const r of rows) {
+    const current = byOrder[r.order_id]
+    if (!current || (r.status === 'pending' && current.status !== 'pending')) {
+      byOrder[r.order_id] = r
+    }
+  }
+  return byOrder
+}
+
+// CUSTOMER (own requests) and ADMIN (all requests): row level security decides
+export async function loadCancelRequests(): Promise<Record<string, CancelRequest>> {
+  const { data, error } = await supabase
+    .from('order_cancel_requests')
+    .select(REQUEST_COLUMNS)
+    .order('created_at', { ascending: false })
+
+  if (error) throw new Error(error.message)
+
+  return latestPerOrder((data ?? []) as CancelRequest[])
+}
+
+// CUSTOMER: ask to cancel a confirmed or packed order
+export async function requestCancellation(orderId: string, reason: string): Promise<void> {
+  const { error } = await supabase.rpc('request_order_cancellation', {
+    p_order_id: orderId,
+    p_reason: reason.trim()
+  })
+
+  if (error) throw new Error(error.message)
+}
+
+// ADMIN: approve (cancels the order and returns stock) or reject (note required)
+export async function decideCancellation(
+  requestId: string,
+  approve: boolean,
+  note?: string
+): Promise<void> {
+  const { error } = await supabase.rpc('admin_decide_cancellation', {
+    p_request_id: requestId,
+    p_approve: approve,
+    p_note: note?.trim() || null
+  })
+
+  if (error) throw new Error(error.message)
 }
 
 export type ReorderStatus =

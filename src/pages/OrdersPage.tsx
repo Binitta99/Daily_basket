@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState ,useRef} from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import CancelRequestDialog from '../components/CancelRequestDialog'
 import ConfirmDialog from '../components/ConfirmDialog'
 import PaymentBadge from '../components/PaymentBadge'
 import PendingOrders from '../components/PendingOrders'
 import {
+  loadCancelRequests,
   loadOrders,
   reorder,
+  requestCancellation,
   SLOT_LABEL,
   STATUS_LABEL,
   STATUS_STEPS,
+  type CancelRequest,
   type OrderRow,
   type ReorderResult,
 } from '../lib/Orders'
@@ -26,6 +30,57 @@ import { useAuth } from '../auth/useAuth'
 import { ORDERS_CACHE_PREFIX } from '../lib/clearUserData'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
+/** Cancel area for a confirmed or packed order: ask, wait, or see the answer. */
+function CancelRequestArea({
+  order,
+  request,
+  onRequest
+}: {
+  order: OrderRow
+  request?: CancelRequest
+  onRequest: (order: OrderRow) => void
+}) {
+  if (order.status === 'out_for_delivery') {
+    return (
+      <p className="text-sm text-ink-soft">
+        This order is on its way and can no longer be cancelled.
+      </p>
+    )
+  }
+
+  if (order.status !== 'confirmed' && order.status !== 'packed') return null
+
+  if (request?.status === 'pending') {
+    return (
+      <div role="status" className="space-y-1 rounded-xl bg-amber-100 p-3 text-sm">
+        <p className="font-bold text-amber-900">Cancellation requested</p>
+        <p>Waiting for the shop to approve. Your order stays on schedule until then.</p>
+        {request.reason && <p className="text-ink-soft">Your reason: {request.reason}</p>}
+      </div>
+    )
+  }
+
+  if (request?.status === 'rejected') {
+    return (
+      <div role="status" className="space-y-1 rounded-xl bg-red-100 p-3 text-sm">
+        <p className="font-bold text-tomato-700">Cancellation request declined</p>
+        {request.admin_note && <p>Shop note: {request.admin_note}</p>}
+        <p>Your order will be delivered as planned.</p>
+      </div>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onRequest(order)}
+      className="h-11 w-full rounded-xl border border-field font-semibold text-tomato-700"
+    >
+      Request cancellation
+    </button>
+  )
+}
+
 export default function OrdersPage() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -42,6 +97,10 @@ export default function OrdersPage() {
   const [cancelTarget, setCancelTarget] = useState<OrderRow | null>(null)
   const [cancelling, setCancelling] = useState(false)
   const [cancelMsg, setCancelMsg] = useState('')
+  const [requests, setRequests] = useState<Record<string, CancelRequest>>({})
+  const [requestTarget, setRequestTarget] = useState<OrderRow | null>(null)
+  const [requesting, setRequesting] = useState(false)
+  const [requestError, setRequestError] = useState('')
   const { refresh: refreshCart } = useCart()
   const { user } = useAuth()
   // How many of this user's orders are still waiting to be sent
@@ -57,8 +116,12 @@ const pendingCount = useLiveQuery(
 
   const load = useCallback(async () => {
     try {
-      const list = await loadOrders()
+      const [list, asked] = await Promise.all([
+        loadOrders(),
+        loadCancelRequests().catch(() => null) // the orders still show if this fails
+      ])
       setOrders(list)
+      if (asked) setRequests(asked)
       setNotice('')
       localStorage.setItem(CACHE_KEY, JSON.stringify(list))
     } catch {
@@ -94,6 +157,35 @@ useEffect(() => {
     window.addEventListener('online', onOnline)
     return () => window.removeEventListener('online', onOnline)
   }, [load])
+
+  // While a request waits for the shop, check for its answer every 20 seconds.
+  const waitingForShop = Object.values(requests).some(r => r.status === 'pending')
+  useEffect(() => {
+    if (!waitingForShop) return
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void load()
+    }, 20000)
+    return () => window.clearInterval(id)
+  }, [waitingForShop, load])
+
+  async function onRequestCancel(reason: string) {
+    const order = requestTarget
+    if (!order || requesting) return
+    setRequesting(true)
+    setRequestError('')
+    try {
+      await requestCancellation(order.id, reason)
+      setRequestTarget(null)
+      await load()
+      setCancelMsg('Cancellation requested. The shop will approve or decline it soon.')
+    } catch (e) {
+      setRequestError(
+        navigator.onLine ? (e as Error).message : 'Requesting a cancellation needs an internet connection.'
+      )
+    } finally {
+      setRequesting(false)
+    }
+  }
 
   async function onReorder(order: OrderRow) {
     setBusyId(order.id)
@@ -282,10 +374,29 @@ useEffect(() => {
                   Cancel order
                 </button>
               )}
+
+              <CancelRequestArea
+                order={o}
+                request={requests[o.id]}
+                onRequest={target => {
+                  setRequestError('')
+                  setRequestTarget(target)
+                }}
+              />
             </li>
           )
         })}
       </ul>
+
+      <CancelRequestDialog
+        key={requestTarget?.id ?? 'none'}
+        open={requestTarget !== null}
+        orderLabel={requestTarget?.order_no ? `#${requestTarget.order_no}` : ''}
+        busy={requesting}
+        error={requestError}
+        onSubmit={reason => void onRequestCancel(reason)}
+        onClose={() => setRequestTarget(null)}
+      />
 
       <ConfirmDialog
         open={cancelTarget !== null}

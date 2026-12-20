@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import CopyId from '../CopyId'
 import RefundButton from '../RefundButton'
+import { cn } from '../../lib/cn'
 import type { OrderRow } from '../../lib/Orders'
 import {
   ADMIN_PAY_TEXT,
@@ -8,6 +9,7 @@ import {
   COD_MODE_LABEL,
   PAYMENT_ACTIONS,
   PAYMENT_LABEL,
+  formatRupees,
   isPaidOnline,
   type CodMode,
   type PaymentAction,
@@ -41,6 +43,28 @@ export default function OrderPaymentPanel({ order, history, onChanged, onRefunde
   const chosenAction: PaymentAction | undefined = actions.find(a => a.key === chosen)
   const needsMode = chosenAction?.key === 'paid' || chosenAction?.key === 'retry'
   const fieldsShown = new Set(chosenAction?.fields ?? [])
+
+  // One tap for the most common case: the delivery person handed over the money.
+  const canCollect = isCod && status === 'pending' && order.status !== 'cancelled'
+  const onTheWay = order.status === 'out_for_delivery' || order.status === 'delivered'
+
+  async function collect(collectMode: CodMode) {
+    const pay = PAYMENT_ACTIONS.cod.pending.find(a => a.key === 'paid')
+    if (!pay) return
+
+    setBusy(true)
+    setError('')
+
+    try {
+      await pay.run(order.id, { mode: collectMode, reference: '', note: '' })
+      onChanged(order.id, 'paid')
+      setChosen('')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function save() {
     if (!chosenAction) return
@@ -80,6 +104,33 @@ export default function OrderPaymentPanel({ order, history, onChanged, onRefunde
           {PAYMENT_LABEL[status]}
         </span>
       </div>
+
+      {canCollect && (
+        <div
+          className={cn(
+            'space-y-2 rounded-xl p-3',
+            onTheWay ? 'bg-amber-50 ring-1 ring-amber-300' : 'bg-leaf-50'
+          )}
+        >
+          <p className="text-sm font-semibold">
+            {onTheWay ? 'Money received?' : 'Money collected?'} {formatRupees(Number(order.total))} on delivery
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            {(['cash', 'upi', 'card'] as const).map(m => (
+              <button
+                key={m}
+                type="button"
+                disabled={busy}
+                onClick={() => void collect(m)}
+                className="inline-flex h-11 items-center justify-center rounded-xl bg-leaf-600 px-2 text-sm font-bold text-white transition-colors hover:bg-leaf-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {COD_MODE_LABEL[m]}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-ink-soft">Tap how the customer paid. It is added to today’s collection.</p>
+        </div>
+      )}
 
       {!isCod && order.razorpay_payment_id && (
         <p className="flex flex-wrap items-center gap-2 text-sm">

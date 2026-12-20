@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from 'react'
 import PaymentBadge from '../PaymentBadge'
 import { cn } from '../../lib/cn'
-import type { OrderRow } from '../../lib/Orders'
+import type { CancelRequest, OrderRow } from '../../lib/Orders'
 import { isPaidOnline } from '../../lib/Payments'
 import OrderStatusBadge from './OrderStatusBadge'
 import { ChevronRightIcon, SpinnerIcon } from './icons'
@@ -25,6 +25,8 @@ interface Props {
   /** today as YYYY-MM-DD ('' until the first tick) */
   today: string
   savingId: string | null
+  /** latest cancellation request per order id */
+  requests: Record<string, CancelRequest>
   onOpen: (order: OrderRow) => void
   onAdvance: (order: OrderRow) => void
 }
@@ -65,6 +67,29 @@ function WaitingTag({ order, now }: { order: OrderRow; now: number }) {
   )
 }
 
+function CancelRequestedTag() {
+  return (
+    <p className="mt-1 inline-block rounded-full bg-tomato-600 px-2 py-0.5 text-xs font-bold text-white">
+      Cancel requested
+    </p>
+  )
+}
+
+function ReviewButton({ order, onOpen }: { order: OrderRow; onOpen: (order: OrderRow) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={e => {
+        e.stopPropagation()
+        onOpen(order)
+      }}
+      className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-lg border-2 border-amber-400 md:h-9 bg-amber-50 px-3 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-100"
+    >
+      Review request
+    </button>
+  )
+}
+
 function AdvanceButton({
   order,
   busy,
@@ -85,7 +110,7 @@ function AdvanceButton({
         e.stopPropagation()
         onAdvance(order)
       }}
-      className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-leaf-600 px-3 text-xs font-bold text-white transition-colors hover:bg-leaf-700 disabled:cursor-not-allowed disabled:opacity-60"
+      className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-leaf-600 md:h-9 px-3 text-xs font-bold text-white transition-colors hover:bg-leaf-700 disabled:cursor-not-allowed disabled:opacity-60"
     >
       {busy && <SpinnerIcon className="size-3.5" />}
       {ACTION_LABEL[next] ?? 'Next'}
@@ -94,7 +119,7 @@ function AdvanceButton({
 }
 
 /** Compact orders list: a table on desktop, stacked cards on phones. */
-export default function OrdersTable({ orders, now, today, savingId, onOpen, onAdvance }: Props) {
+export default function OrdersTable({ orders, now, today, savingId, requests, onOpen, onAdvance }: Props) {
   function onRowKey(e: KeyboardEvent, order: OrderRow) {
     if (e.target !== e.currentTarget) return // keys meant for a button inside the row
     if (e.key === 'Enter' || e.key === ' ') {
@@ -126,7 +151,8 @@ export default function OrdersTable({ orders, now, today, savingId, onOpen, onAd
           <tbody>
             {orders.map(order => {
               const waiting = waitingMinutes(order, now)
-              const urgent = waiting !== null && waiting >= URGENT_AFTER_MIN
+              const asked = requests[order.id]?.status === 'pending'
+              const urgent = asked || (waiting !== null && waiting >= URGENT_AFTER_MIN)
 
               return (
                 <tr
@@ -175,16 +201,21 @@ export default function OrdersTable({ orders, now, today, savingId, onOpen, onAd
 
                   <td className="px-3 py-3 align-top">
                     <OrderStatusBadge status={order.status} />
+                    {asked && <CancelRequestedTag />}
                     <WaitingTag order={order} now={now} />
                   </td>
 
                   <td className="px-3 py-3 align-top">
                     <div className="flex items-center justify-end gap-2">
-                      <AdvanceButton
-                        order={order}
-                        busy={savingId === order.id}
-                        onAdvance={onAdvance}
-                      />
+                      {asked ? (
+                        <ReviewButton order={order} onOpen={onOpen} />
+                      ) : (
+                        <AdvanceButton
+                          order={order}
+                          busy={savingId === order.id}
+                          onAdvance={onAdvance}
+                        />
+                      )}
                       <ChevronRightIcon className="size-4 shrink-0 text-ink-soft" />
                     </div>
                   </td>
@@ -199,7 +230,8 @@ export default function OrdersTable({ orders, now, today, savingId, onOpen, onAd
       <ul className="space-y-3 md:hidden">
         {orders.map(order => {
           const waiting = waitingMinutes(order, now)
-          const urgent = waiting !== null && waiting >= URGENT_AFTER_MIN
+          const asked = requests[order.id]?.status === 'pending'
+          const urgent = asked || (waiting !== null && waiting >= URGENT_AFTER_MIN)
           const next = nextStep(order.status)
 
           return (
@@ -237,18 +269,25 @@ export default function OrdersTable({ orders, now, today, savingId, onOpen, onAd
                   <PaymentCell order={order} />
                 </div>
 
-                {urgent && waiting !== null && (
+                {asked && (
+                  <p className="text-xs font-bold text-tomato-700">Customer asked to cancel</p>
+                )}
+                {!asked && urgent && waiting !== null && (
                   <p className="text-xs font-bold text-amber-800">Waiting {waitLabel(waiting)}</p>
                 )}
               </button>
 
-              {next && (
+              {(asked || next) && (
                 <div className="border-t border-line px-4 py-2.5">
-                  <AdvanceButton
-                    order={order}
-                    busy={savingId === order.id}
-                    onAdvance={onAdvance}
-                  />
+                  {asked ? (
+                    <ReviewButton order={order} onOpen={onOpen} />
+                  ) : (
+                    <AdvanceButton
+                      order={order}
+                      busy={savingId === order.id}
+                      onAdvance={onAdvance}
+                    />
+                  )}
                 </div>
               )}
             </li>

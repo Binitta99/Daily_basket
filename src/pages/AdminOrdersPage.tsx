@@ -15,16 +15,20 @@ import {
 } from '../components/admin/orderHelpers'
 import { cn } from '../lib/cn'
 import {
+  decideCancellation,
   loadAllOrders,
+  loadCancelRequests,
   loadCancellations,
   updateOrderStatus,
   STATUS_LABEL,
   type CancelInfo,
+  type CancelRequest,
   type OrderRow
 } from '../lib/Orders'
 import {
   PAYMENT_LABEL,
   isPaidOnline,
+  loadCollection,
   loadPayments,
   paymentMethodLabel,
   type PaymentRow,
@@ -37,15 +41,15 @@ const PAY_STATUSES = Object.keys(PAYMENT_LABEL) as PaymentStatus[]
 const PAGE_SIZES = [10, 25, 50, 100]
 const REFRESH_MS = 60_000
 
-type StatusTab = 'all' | OrderStatus
+type StatusTab = 'all' | 'cancel_requests' | OrderStatus
 type DateFilter = 'all' | 'today' | 'tomorrow' | 'yesterday' | 'week' | 'custom'
 type SortKey = 'newest' | 'oldest' | 'delivery' | 'high' | 'low'
 
 const DATE_LABEL: Record<DateFilter, string> = {
-  all: 'Any delivery date',
-  today: 'Delivery today',
-  tomorrow: 'Delivery tomorrow',
-  yesterday: 'Delivery yesterday',
+  all: 'Any date',
+  today: 'Today',
+  tomorrow: 'Tomorrow',
+  yesterday: 'Yesterday',
   week: 'Last 7 days',
   custom: 'Pick a date…'
 }
@@ -103,9 +107,13 @@ export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<OrderRow[]>([])
   const [payments, setPayments] = useState<Record<string, PaymentRow[]>>({})
   const [cancellations, setCancellations] = useState<Record<string, CancelInfo>>({})
+  const [requests, setRequests] = useState<Record<string, CancelRequest>>({})
+  const [deciding, setDeciding] = useState<string | null>(null) // request id
+  const [approveTarget, setApproveTarget] = useState<{ order: OrderRow; request: CancelRequest } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
+  const [collectedToday, setCollectedToday] = useState<number | null>(null)
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [cancelTarget, setCancelTarget] = useState<OrderRow | null>(null)
@@ -140,15 +148,19 @@ export default function AdminOrdersPage() {
     setError('')
 
     try {
-      const [result, paymentRows, cancelRows] = await Promise.all([
+      const [result, paymentRows, cancelRows, requestRows, collection] = await Promise.all([
         loadAllOrders(),
         loadPayments().catch((): Record<string, PaymentRow[]> => ({})),
-        loadCancellations().catch((): Record<string, CancelInfo> => ({}))
+        loadCancellations().catch((): Record<string, CancelInfo> => ({})),
+        loadCancelRequests().catch((): Record<string, CancelRequest> => ({})),
+        loadCollection().catch(() => null)
       ])
       if (mine !== seq.current) return
       setOrders(result)
       setPayments(paymentRows)
       setCancellations(cancelRows)
+      setRequests(requestRows)
+      setCollectedToday(collection ? collection.total : null)
       setUpdatedAt(new Date())
     } catch (e) {
       if (mine === seq.current) setError((e as Error).message)
@@ -177,8 +189,8 @@ export default function AdminOrdersPage() {
   }, [])
 
   useEffect(() => {
-    busyRef.current = saving !== null || cancelTarget !== null
-  }, [saving, cancelTarget])
+    busyRef.current = saving !== null || cancelTarget !== null || deciding !== null || approveTarget !== null
+  }, [saving, cancelTarget, deciding, approveTarget])
 
   // quiet auto refresh while the tab is visible
   useEffect(() => {
@@ -218,12 +230,21 @@ export default function AdminOrdersPage() {
     const c: Record<string, number> = { all: base.length }
     for (const s of ALL_STATUSES) c[s] = 0
     for (const o of base) c[o.status]++
+    c.cancel_requests = base.filter(o => requests[o.id]?.status === 'pending').length
     return c
-  }, [base])
+  }, [base, requests])
 
   const filtered = useMemo(
-    () => sortOrders(tab === 'all' ? base : base.filter(o => o.status === tab), sort),
-    [base, tab, sort]
+    () =>
+      sortOrders(
+        tab === 'all'
+          ? base
+          : tab === 'cancel_requests'
+            ? base.filter(o => requests[o.id]?.status === 'pending')
+            : base.filter(o => o.status === tab),
+        sort
+      ),
+    [base, tab, sort, requests]
   )
 
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
@@ -254,19 +275,19 @@ export default function AdminOrdersPage() {
     let fresh = 0
     let progress = 0
     let deliveries = 0
-    let sales = 0
+    let asked = 0
 
     for (const o of orders) {
+      if (requests[o.id]?.status === 'pending' && o.status !== 'cancelled') asked++
       if (o.status === 'placed') fresh++
       else if (o.status === 'confirmed' || o.status === 'packed' || o.status === 'out_for_delivery') progress++
 
       if (today && o.status !== 'cancelled') {
         if (o.delivery_date === today) deliveries++
-        if (isoOf(new Date(o.created_at)) === today) sales += Number(o.total)
       }
     }
-    return { fresh, progress, deliveries, sales }
-  }, [orders, today])
+    return { fresh, progress, deliveries, asked }
+  }, [orders, today, requests])
 
   // ---- Actions ----------------------------------------------------------------
 
@@ -314,6 +335,8 @@ export default function AdminOrdersPage() {
 
     // the database may have added a history row
     void loadPayments().then(setPayments).catch(() => undefined)
+    // and today's collection just changed
+    void loadCollection().then(c => setCollectedToday(c.total)).catch(() => undefined)
   }
 
   // Razorpay refund done: show it at once, then refetch orders and history.
@@ -322,6 +345,24 @@ export default function AdminOrdersPage() {
       previous.map(o => (o.id === orderId ? { ...o, payment_status: 'refunded' } : o))
     )
     void fetchOrders(true)
+  }
+
+  async function decide(order: OrderRow, request: CancelRequest, approve: boolean, note?: string) {
+    setDeciding(request.id)
+
+    try {
+      await decideCancellation(request.id, approve, note)
+      notify(
+        approve
+          ? `Order ${orderLabel(order)} cancelled and stock returned`
+          : `Cancellation request for ${orderLabel(order)} rejected`
+      )
+    } catch (e) {
+      notify((e as Error).message, 'error')
+    } finally {
+      await fetchOrders(true) // show what the database now says, whatever happened
+      setDeciding(null)
+    }
   }
 
   function closeDrawer() {
@@ -357,22 +398,29 @@ export default function AdminOrdersPage() {
       </div>
 
       {/* Overview */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {[
+          { label: 'Cancel requests', value: String(stats.asked), hint: 'Waiting for your decision', accent: stats.asked > 0 },
           { label: 'New orders', value: String(stats.fresh), hint: 'Waiting to be confirmed', accent: stats.fresh > 0 },
           { label: 'In progress', value: String(stats.progress), hint: 'Confirmed, packed or on the way' },
           { label: 'Deliveries today', value: String(stats.deliveries), hint: 'Scheduled for today' },
-          { label: 'Sales today', value: rupees(stats.sales), hint: 'Orders placed today' }
-        ].map(card => (
+          {
+            label: 'Collected today',
+            value: collectedToday === null ? '—' : rupees(collectedToday),
+            hint: 'Cash and online received'
+          }
+        ].map((card, index, all) => (
           <div
             key={card.label}
             className={cn(
-              'rounded-2xl border bg-white p-4',
-              card.accent ? 'border-amber-300' : 'border-line'
+              'min-w-0 rounded-2xl border bg-white p-3 sm:p-4',
+              card.accent ? 'border-amber-300' : 'border-line',
+              // an odd card at the end uses the full width on phones
+              index === all.length - 1 && all.length % 2 === 1 && 'col-span-2 sm:col-span-1'
             )}
           >
             <p className="text-sm text-ink-soft">{card.label}</p>
-            <p className="mt-1 text-2xl font-bold">{card.value}</p>
+            <p className="mt-1 break-words text-xl font-bold sm:text-2xl">{card.value}</p>
             <p className="mt-0.5 text-xs text-ink-soft">{card.hint}</p>
           </div>
         ))}
@@ -391,14 +439,14 @@ export default function AdminOrdersPage() {
               setSearch(e.target.value)
               setPage(0)
             }}
-            placeholder="Search by order number, customer name or phone"
+            placeholder="Search order #, name or phone"
             className={cn(controlClass, 'pl-11')}
           />
         </div>
 
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          <div>
-            <label htmlFor="filter-method" className="sr-only">Payment method</label>
+          <div className="min-w-0">
+            <label htmlFor="filter-method" className="mb-1 block text-xs font-semibold text-ink-soft">Method</label>
             <select
               id="filter-method"
               value={methodFilter}
@@ -408,15 +456,15 @@ export default function AdminOrdersPage() {
               }}
               className={controlClass}
             >
-              <option value="all">All payment methods</option>
+              <option value="all">All</option>
               {METHODS.map(m => (
                 <option key={m} value={m}>{paymentMethodLabel(m, 'admin')}</option>
               ))}
             </select>
           </div>
 
-          <div>
-            <label htmlFor="filter-payment" className="sr-only">Payment status</label>
+          <div className="min-w-0">
+            <label htmlFor="filter-payment" className="mb-1 block text-xs font-semibold text-ink-soft">Payment</label>
             <select
               id="filter-payment"
               value={payFilter}
@@ -426,15 +474,15 @@ export default function AdminOrdersPage() {
               }}
               className={controlClass}
             >
-              <option value="all">All payment statuses</option>
+              <option value="all">All</option>
               {PAY_STATUSES.map(st => (
                 <option key={st} value={st}>{PAYMENT_LABEL[st]}</option>
               ))}
             </select>
           </div>
 
-          <div>
-            <label htmlFor="filter-date" className="sr-only">Delivery date</label>
+          <div className="min-w-0">
+            <label htmlFor="filter-date" className="mb-1 block text-xs font-semibold text-ink-soft">Delivery date</label>
             <select
               id="filter-date"
               value={dateFilter}
@@ -450,8 +498,8 @@ export default function AdminOrdersPage() {
             </select>
           </div>
 
-          <div>
-            <label htmlFor="sort-orders" className="sr-only">Sort by</label>
+          <div className="min-w-0">
+            <label htmlFor="sort-orders" className="mb-1 block text-xs font-semibold text-ink-soft">Sort by</label>
             <select
               id="sort-orders"
               value={sort}
@@ -461,8 +509,8 @@ export default function AdminOrdersPage() {
               }}
               className={controlClass}
             >
-              {(Object.keys(SORT_LABEL) as SortKey[]).map(s => (
-                <option key={s} value={s}>Sort: {SORT_LABEL[s]}</option>
+              {(Object.keys(SORT_LABEL) as SortKey[]).map(k => (
+                <option key={k} value={k}>{SORT_LABEL[k]}</option>
               ))}
             </select>
           </div>
@@ -491,7 +539,7 @@ export default function AdminOrdersPage() {
         aria-label="Filter by delivery status"
         className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0"
       >
-        {(['all', ...ALL_STATUSES] as StatusTab[]).map(s => {
+        {(['all', 'cancel_requests', ...ALL_STATUSES] as StatusTab[]).map(s => {
           const active = tab === s
           return (
             <button
@@ -509,11 +557,15 @@ export default function AdminOrdersPage() {
                   : 'border-line bg-white text-ink hover:border-field hover:bg-leaf-50'
               )}
             >
-              {s === 'all' ? 'All' : STATUS_LABEL[s]}
+              {s === 'all' ? 'All' : s === 'cancel_requests' ? 'Cancel requests' : STATUS_LABEL[s]}
               <span
                 className={cn(
                   'min-w-5 rounded-full px-1.5 text-center text-xs leading-5',
-                  active ? 'bg-white/20 text-white' : 'bg-leaf-100 text-leaf-700'
+                  active
+                    ? 'bg-white/20 text-white'
+                    : s === 'cancel_requests' && (counts[s] ?? 0) > 0
+                      ? 'bg-tomato-600 text-white'
+                      : 'bg-leaf-100 text-leaf-700'
                 )}
               >
                 {counts[s] ?? 0}
@@ -558,6 +610,7 @@ export default function AdminOrdersPage() {
           now={now}
           today={today}
           savingId={saving}
+          requests={requests}
           onOpen={o => setSelectedId(o.id)}
           onAdvance={advance}
         />
@@ -576,7 +629,7 @@ export default function AdminOrdersPage() {
             )}
           </p>
 
-          <div className="flex items-center gap-3">
+          <div className="flex w-full flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-end">
             <label className="flex items-center gap-2 text-ink-soft">
               Per page
               <select
@@ -622,14 +675,38 @@ export default function AdminOrdersPage() {
         order={selected}
         today={today}
         cancellation={selected ? cancellations[selected.id] : undefined}
+        request={selected ? requests[selected.id] : undefined}
+        deciding={selected !== null && deciding === requests[selected.id]?.id}
         payments={selected ? (payments[selected.id] ?? []) : []}
         saving={selected !== null && saving === selected.id}
         notice={selectedId ? toast : null}
         onDismissNotice={dismissToast}
         onClose={closeDrawer}
         onChangeStatus={requestStatus}
+        onApprove={(order, request) => setApproveTarget({ order, request })}
+        onReject={(order, request, note) => void decide(order, request, false, note)}
         onPaymentChanged={paymentChanged}
         onRefunded={refundDone}
+      />
+
+      <ConfirmDialog
+        open={approveTarget !== null}
+        title={`Approve cancellation of ${approveTarget ? orderLabel(approveTarget.order) : 'order'}?`}
+        message={
+          approveTarget && isPaidOnline(approveTarget.order)
+            ? 'The order will be cancelled and its stock returned. The customer paid online, so you must also refund the payment afterwards. This cannot be undone.'
+            : 'The order will be cancelled and its stock returned. This cannot be undone.'
+        }
+        confirmLabel="Approve and cancel"
+        cancelLabel="Go back"
+        danger
+        busy={deciding !== null}
+        onConfirm={() => {
+          const target = approveTarget
+          setApproveTarget(null)
+          if (target) void decide(target.order, target.request, true)
+        }}
+        onCancel={() => setApproveTarget(null)}
       />
 
       <ConfirmDialog

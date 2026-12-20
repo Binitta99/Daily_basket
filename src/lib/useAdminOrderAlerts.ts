@@ -12,6 +12,8 @@ export interface NewOrderAlert {
   id: string
   orderNo: number | null
   customer: string
+  /** a new order (default) or a customer asking to cancel a confirmed one */
+  kind?: 'order' | 'cancel'
 }
 
 interface OrderRow {
@@ -23,6 +25,18 @@ interface OrderRow {
 const POLL_MS = 15000
 const MAX_ALERTS = 5
 
+interface CancelRequestAlertRow {
+  id: string
+  orders: { order_no: number | null; customer_name: string | null } | null
+}
+
+const toCancelAlert = (r: CancelRequestAlertRow): NewOrderAlert => ({
+  id: r.id,
+  orderNo: r.orders?.order_no ?? null,
+  customer: r.orders?.customer_name?.trim() || 'Customer',
+  kind: 'cancel'
+})
+
 const toAlert = (r: OrderRow): NewOrderAlert => ({
   id: r.id,
   orderNo: r.order_no,
@@ -32,8 +46,13 @@ const toAlert = (r: OrderRow): NewOrderAlert => ({
 // When the tab is in the background, also show a system notification.
 async function showSystemNotification(a: NewOrderAlert) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
-  const title = a.orderNo ? `New order #${a.orderNo}` : 'New order'
-  const body = `${a.customer} placed an order.`
+  const cancel = a.kind === 'cancel'
+  const title = cancel
+    ? `Cancellation request${a.orderNo ? ` #${a.orderNo}` : ''}`
+    : a.orderNo ? `New order #${a.orderNo}` : 'New order'
+  const body = cancel
+    ? `${a.customer} wants to cancel a confirmed order.`
+    : `${a.customer} placed an order.`
   try {
     const reg = await navigator.serviceWorker?.getRegistration()
     if (reg) {
@@ -71,6 +90,9 @@ export function useAdminOrderAlerts() {
 
   const seen = useRef(new Set<string>())
   const baseline = useRef(false)
+  const seenCancel = useRef(new Set<string>())
+  const [cancelPending, setCancelPending] = useState(0)
+  const cancelBaseline = useRef(false)
 
   // rows must be newest first
   const announce = useCallback((rows: OrderRow[]) => {
@@ -105,17 +127,53 @@ export function useAdminOrderAlerts() {
     announce(data as OrderRow[])
   }, [announce])
 
+  // Open cancellation requests, newest first. Same idea as the order poll above.
+  const pollCancel = useCallback(async () => {
+    const first = !cancelBaseline.current
+    const { data, error, count } = await supabase
+      .from('order_cancel_requests')
+      .select('id, orders(order_no, customer_name)', { count: 'exact' })
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false })
+      .limit(10)
+
+    if (error || !data) return // table missing or offline: order alerts keep working
+    setCancelPending(count ?? data.length)
+    const rows = data as unknown as CancelRequestAlertRow[]
+
+    if (first) {
+      rows.forEach(r => seenCancel.current.add(r.id))
+      cancelBaseline.current = true
+      return
+    }
+
+    const fresh = rows.filter(r => !seenCancel.current.has(r.id))
+    if (fresh.length === 0) return
+    fresh.forEach(r => seenCancel.current.add(r.id))
+
+    const list = fresh.map(toCancelAlert)
+    setAlerts(prev => [...list, ...prev].slice(0, MAX_ALERTS))
+
+    if (soundOnRef.current) playOrderChime()
+    navigator.vibrate?.([200, 100, 200])
+    if (document.visibilityState === 'hidden') void showSystemNotification(list[0])
+  }, [])
+
   useEffect(() => {
     let alive = true
     let channel: ReturnType<typeof supabase.channel> | undefined
 
     const run = () => {
-      if (alive && navigator.onLine) void poll()
+      if (alive && navigator.onLine) {
+        void poll()
+        void pollCancel()
+      }
     }
     const onVisible = () => {
       if (document.visibilityState === 'visible') run()
     }
 
+    const firstCancelPoll = window.setTimeout(() => void pollCancel(), 0)
     void poll().then(() => {
       if (!alive) return
       channel = supabase
@@ -124,6 +182,11 @@ export function useAdminOrderAlerts() {
           'postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'orders' },
           payload => announce([payload.new as OrderRow])
+        )
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'order_cancel_requests' },
+          () => void pollCancel()
         )
         .subscribe()
     })
@@ -135,13 +198,14 @@ export function useAdminOrderAlerts() {
 
     return () => {
       alive = false
+      window.clearTimeout(firstCancelPoll)
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('focus', run)
       window.removeEventListener('online', run)
       if (channel) void supabase.removeChannel(channel)
     }
-  }, [poll, announce])
+  }, [poll, pollCancel, announce])
 
   // The first tap or key press anywhere lets the browser play sound.
   useEffect(() => {
@@ -176,5 +240,5 @@ export function useAdminOrderAlerts() {
 
   const dismissAll = useCallback(() => setAlerts([]), [])
 
-  return { alerts, dismiss, dismissAll, soundOn, soundReady, setSoundOn }
+  return { alerts, dismiss, dismissAll, soundOn, soundReady, setSoundOn, cancelPending }
 }

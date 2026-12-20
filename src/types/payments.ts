@@ -158,6 +158,34 @@ export interface MoneySummary {
   refunded: number
 }
 
+/** Raw row returned by `admin_collection_summary()` (rupees). */
+export interface CollectionRow {
+  col_online: number | string
+  col_cod: number | string
+  col_refunded: number | string
+  col_payments: number | string
+  col_cod_pending: number | string
+  col_cod_unpaid_delivered: number | string
+  col_cod_unpaid_orders: number | string
+}
+
+/** What the dashboard shows for a period. All money is in rupees. */
+export interface CollectionSummary {
+  online: number
+  cod: number
+  /** online + COD collected in the period */
+  total: number
+  refunded: number
+  /** collected minus refunded */
+  net: number
+  payments: number
+  /** COD orders still unpaid (any status except cancelled) */
+  codPending: number
+  /** the part of codPending that is already delivered */
+  codUnpaidDelivered: number
+  codUnpaidOrders: number
+}
+
 // ---- Admin push alerts -----------------------------------------------------
 
 export type AlertState = 'unsupported' | 'denied' | 'off' | 'on'

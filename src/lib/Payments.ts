@@ -8,6 +8,8 @@ import type {
   CancelPaidOrderResponse,
   CreateRazorpayOrderRequest,
   CreateRazorpayOrderResponse,
+  CollectionRow,
+  CollectionSummary,
   MoneySummary,
   MoneySummaryRow,
   PaymentStatus,
@@ -390,6 +392,55 @@ export async function loadMoneySummary(): Promise<MoneySummary> {
     codCollected: Number(cod?.ms_collected ?? 0),
     codToCollect: Number(cod?.ms_to_collect ?? 0),
     refunded: Number(cod?.ms_refunded ?? 0) + Number(online?.ms_refunded ?? 0)
+  }
+}
+
+/**
+ * Money collected between two dates (YYYY-MM-DD, IST). No dates = today.
+ * Uses admin_collection_summary. If that function is not installed yet,
+ * falls back to the older admin_money_summary so the dashboard still shows numbers.
+ */
+export async function loadCollection(from?: string, to?: string): Promise<CollectionSummary> {
+  const args = from ? { p_from: from, p_to: to ?? from } : {}
+  const fresh = await supabase.rpc('admin_collection_summary', args)
+
+  if (!fresh.error) {
+    const r = ((fresh.data ?? []) as CollectionRow[])[0]
+    const online = Number(r?.col_online ?? 0)
+    const cod = Number(r?.col_cod ?? 0)
+    const refunded = Number(r?.col_refunded ?? 0)
+    return {
+      online,
+      cod,
+      total: online + cod,
+      refunded,
+      net: online + cod - refunded,
+      payments: Number(r?.col_payments ?? 0),
+      codPending: Number(r?.col_cod_pending ?? 0),
+      codUnpaidDelivered: Number(r?.col_cod_unpaid_delivered ?? 0),
+      codUnpaidOrders: Number(r?.col_cod_unpaid_orders ?? 0)
+    }
+  }
+
+  const old = await supabase.rpc('admin_money_summary', args)
+  if (old.error) throw new Error(fresh.error.message)
+
+  const rows = (old.data ?? []) as MoneySummaryRow[]
+  const find = (m: 'cod' | 'razorpay') => rows.find(r => r.ms_method === m)
+  const online = Number(find('razorpay')?.ms_collected ?? 0)
+  const cod = Number(find('cod')?.ms_collected ?? 0)
+  const refunded = Number(find('cod')?.ms_refunded ?? 0) + Number(find('razorpay')?.ms_refunded ?? 0)
+
+  return {
+    online,
+    cod,
+    total: online + cod,
+    refunded,
+    net: online + cod - refunded,
+    payments: Number(find('cod')?.ms_payments ?? 0) + Number(find('razorpay')?.ms_payments ?? 0),
+    codPending: Number(find('cod')?.ms_to_collect ?? 0),
+    codUnpaidDelivered: 0,
+    codUnpaidOrders: 0
   }
 }
 

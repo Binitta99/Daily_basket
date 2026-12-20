@@ -7,9 +7,10 @@ import {
   cancelReasonText,
   cancelledBy,
   type CancelInfo,
+  type CancelRequest,
   type OrderRow
 } from '../../lib/Orders'
-import type { PaymentRow, PaymentStatus } from '../../lib/Payments'
+import { isPaidOnline, type PaymentRow, type PaymentStatus } from '../../lib/Payments'
 import { supabase } from '../../lib/supabase'
 import type { OrderStatus } from '../../types'
 import Drawer from './Drawer'
@@ -39,6 +40,9 @@ interface Props {
   order: OrderRow | null
   today: string
   cancellation?: CancelInfo
+  /** latest cancellation request for this order, if the customer made one */
+  request?: CancelRequest
+  deciding: boolean
   payments: PaymentRow[]
   saving: boolean
   notice: ToastMessage | null
@@ -46,6 +50,8 @@ interface Props {
   onClose: () => void
   /** the page asks for confirmation first when the new status is "cancelled" */
   onChangeStatus: (order: OrderRow, status: OrderStatus) => void
+  onApprove: (order: OrderRow, request: CancelRequest) => void
+  onReject: (order: OrderRow, request: CancelRequest, note: string) => void
   onPaymentChanged: (orderId: string, status: PaymentStatus) => void
   onRefunded: (orderId: string) => void
 }
@@ -92,11 +98,110 @@ function CancelledBanner({ order, info }: { order: OrderRow; info?: CancelInfo }
       <p className="font-bold text-tomato-700">Order cancelled</p>
       <p>
         {CANCELLED_BY_LABEL[cancelledBy(info?.note ?? null)]}
+        {info?.note?.toLowerCase().includes('(approved by admin)') ? ' (approved by an admin)' : ''}
         {info ? ` · ${fmtFullDateTime(info.at)}` : ''}
       </p>
       {reason && <p>Reason: {reason}</p>}
       {money && <p className="font-semibold">{money}</p>}
     </div>
+  )
+}
+
+function CancelRequestPanel({
+  order,
+  request,
+  busy,
+  onApprove,
+  onReject
+}: {
+  order: OrderRow
+  request: CancelRequest
+  busy: boolean
+  onApprove: () => void
+  onReject: (note: string) => void
+}) {
+  const [rejecting, setRejecting] = useState(false)
+  const [note, setNote] = useState('')
+  const noteId = `reject-note-${order.id}`
+  const online = isPaidOnline(order)
+
+  return (
+    <section
+      aria-label="Cancellation request"
+      className="space-y-3 rounded-xl border-2 border-amber-300 bg-amber-50 p-4"
+    >
+      <div>
+        <p className="font-bold text-amber-900">Customer asked to cancel this order</p>
+        <p className="text-xs text-ink-soft">Requested {fmtFullDateTime(request.created_at)}</p>
+      </div>
+
+      <p className="text-sm">
+        <strong>Reason:</strong> {request.reason || 'No reason given'}
+      </p>
+
+      <p className="text-sm text-ink-soft">
+        Approving cancels the order and returns the stock.
+        {online
+          ? ' The customer paid online, so you will need to refund the payment afterwards.'
+          : order.payment_status === 'paid'
+            ? ' This COD order is marked paid, so record a refund if you return the money.'
+            : ''}
+      </p>
+
+      {rejecting ? (
+        <div className="space-y-2">
+          <label htmlFor={noteId} className="text-sm font-semibold">
+            Note for the customer (required)
+          </label>
+          <input
+            id={noteId}
+            value={note}
+            maxLength={300}
+            disabled={busy}
+            onChange={e => setNote(e.target.value)}
+            placeholder="For example: already packed and ready to leave"
+            className={controlClass}
+          />
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={busy || note.trim().length === 0}
+              onClick={() => onReject(note.trim())}
+              className="btn-primary !w-full px-5 !bg-tomato-600 sm:!w-auto"
+            >
+              {busy ? 'Sending…' : 'Reject request'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setRejecting(false)}
+              className="font-semibold"
+            >
+              Back
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onApprove}
+            className="btn-primary !w-full px-5 !bg-tomato-600 sm:!w-auto"
+          >
+            Approve and cancel order
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setRejecting(true)}
+            className="inline-flex h-11 w-full items-center justify-center rounded-xl border border-field bg-white px-5 font-semibold sm:w-auto"
+          >
+            Reject
+          </button>
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -171,16 +276,21 @@ export default function OrderDetailDrawer({
   order,
   today,
   cancellation,
+  request,
+  deciding,
   payments,
   saving,
   notice,
   onDismissNotice,
   onClose,
   onChangeStatus,
+  onApprove,
+  onReject,
   onPaymentChanged,
   onRefunded
 }: Props) {
-  const next = order ? nextStep(order.status) : null
+  const asked = request?.status === 'pending' && order?.status !== 'cancelled'
+  const next = order && !asked ? nextStep(order.status) : null
   const finished = order?.status === 'cancelled' || order?.status === 'delivered'
 
   return (
@@ -228,8 +338,31 @@ export default function OrderDetailDrawer({
               <CancelledBanner order={order} info={cancellation} />
             )}
 
+            {asked && request && (
+              <CancelRequestPanel
+                key={request.id}
+                order={order}
+                request={request}
+                busy={deciding}
+                onApprove={() => onApprove(order, request)}
+                onReject={note => onReject(order, request, note)}
+              />
+            )}
+
+            {request?.status === 'rejected' && order.status !== 'cancelled' && (
+              <div className="rounded-xl bg-white p-3 text-sm ring-1 ring-line">
+                <p className="font-semibold">Cancellation request was rejected</p>
+                {request.reason && <p className="text-ink-soft">Customer reason: {request.reason}</p>}
+                {request.admin_note && <p className="text-ink-soft">Your note: {request.admin_note}</p>}
+              </div>
+            )}
+
             <Section title="Delivery status">
-              {finished ? (
+              {asked ? (
+                <p className="text-sm text-ink-soft">
+                  Approve or reject the cancellation request above before moving this order forward.
+                </p>
+              ) : finished ? (
                 <p className="text-sm text-ink-soft">
                   This order is {STATUS_LABEL[order.status].toLowerCase()}, so its status can no longer
                   be changed.
@@ -316,7 +449,7 @@ export default function OrderDetailDrawer({
           </div>
 
           {next && (
-            <div className="shrink-0 border-t border-line bg-white px-5 py-3">
+            <div className="shrink-0 border-t border-line bg-white px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
               <button
                 type="button"
                 disabled={saving}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { cn } from '../lib/cn'
 import { LogOutIcon, UserIcon } from './icons'
@@ -14,7 +14,7 @@ const ROLE_STYLE = {
  * Profile icon for the top right of the header.
  * Clicking it opens a small card with the user's name, email and role, plus Log out.
  */
-export default function ProfileMenu() {
+export default function ProfileMenu({ children }: { children?: ReactNode }) {
   const { user, profile, profileLoading, displayName, signOut } = useAuth()
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -65,7 +65,7 @@ export default function ProfileMenu() {
         <div
           id="profile-card"
           aria-label="Profile details"
-          className="absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-white p-4 shadow-lg"
+          className="absolute right-0 top-full mt-2 max-h-[calc(100svh-5rem)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-line bg-white p-4 shadow-lg"
         >
           <p className="break-words font-bold text-ink">{displayName}</p>
           <p className="break-all text-sm text-ink-soft">{user?.email}</p>
@@ -81,6 +81,13 @@ export default function ProfileMenu() {
               {profileLoading ? 'Loading…' : ROLE_LABEL[role]}
             </span>
           </p>
+
+          {children && (
+            <>
+              <hr className="my-3 border-line" />
+              {children}
+            </>
+          )}
 
           <hr className="my-3 border-line" />
 

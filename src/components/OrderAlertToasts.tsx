@@ -12,19 +12,28 @@ export default function OrderAlertToasts({ alerts, onView, onDismiss }: ToastsPr
   return (
     <div
       role="region"
-      aria-label="New orders"
+      aria-label="Order alerts"
       aria-live="assertive"
       className="pointer-events-none fixed right-3 top-3 z-50 flex w-[min(22rem,calc(100vw-1.5rem))] flex-col gap-2"
     >
       {alerts.map(a => (
         <div
           key={a.id}
-          className="pointer-events-auto rounded-xl border border-line border-l-4 border-l-yolk-400 bg-white p-3 shadow-lg"
+          className={cn(
+            'pointer-events-auto rounded-xl border border-line border-l-4 bg-white p-3 shadow-lg',
+            a.kind === 'cancel' ? 'border-l-tomato-600' : 'border-l-yolk-400'
+          )}
         >
           <p className="font-bold">
-            {a.orderNo ? `New order #${a.orderNo}` : 'New order'}
+            {a.kind === 'cancel'
+              ? `Cancellation request${a.orderNo ? ` #${a.orderNo}` : ''}`
+              : a.orderNo ? `New order #${a.orderNo}` : 'New order'}
           </p>
-          <p className="text-sm text-ink-soft">{a.customer} just placed an order.</p>
+          <p className="text-sm text-ink-soft">
+            {a.kind === 'cancel'
+              ? `${a.customer} wants to cancel a confirmed order.`
+              : `${a.customer} just placed an order.`}
+          </p>
           <div className="mt-2 flex items-center gap-4">
             <button
               type="button"
@@ -44,42 +53,5 @@ export default function OrderAlertToasts({ alerts, onView, onDismiss }: ToastsPr
         </div>
       ))}
     </div>
-  )
-}
-
-interface ToggleProps {
-  soundOn: boolean
-  soundReady: boolean
-  onChange: (on: boolean) => void
-}
-
-/** "Order sound: On/Off". When on but the browser still blocks sound, one tap fixes it. */
-export function OrderSoundToggle({ soundOn, soundReady, onChange }: ToggleProps) {
-  const blocked = soundOn && !soundReady
-
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={soundOn}
-      onClick={() => onChange(blocked ? true : !soundOn)}
-      className="inline-flex h-11 items-center gap-2 text-sm font-semibold"
-    >
-      {blocked ? 'Order sound: tap to enable' : `Order sound: ${soundOn ? 'On' : 'Off'}`}
-      <span
-        aria-hidden="true"
-        className={cn(
-          'relative h-5 w-9 rounded-full transition-colors',
-          soundOn && !blocked ? 'bg-leaf-600' : blocked ? 'bg-yolk-400' : 'bg-field'
-        )}
-      >
-        <span
-          className={cn(
-            'absolute top-0.5 size-4 rounded-full bg-white transition-all',
-            soundOn ? 'left-[1.1rem]' : 'left-0.5'
-          )}
-        />
-      </span>
-    </button>
   )
 }
