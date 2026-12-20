@@ -29,6 +29,16 @@ import { useAuth } from '../auth/useAuth'
 import { ORDERS_CACHE_PREFIX } from '../lib/clearUserData'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
+import { supabase } from '../lib/supabase'
+/** Clears a message (text or true) `ms` after it appears. */
+function useAutoClear<T extends string | boolean>(value: T, clear: (v: T) => void, ms: number) {
+  useEffect(() => {
+    if (!value) return
+    const id = window.setTimeout(() => clear((typeof value === 'boolean' ? false : '') as T), ms)
+    return () => window.clearTimeout(id)
+  }, [value, clear, ms])
+}
+
 const ACTIVE: OrderStatus[] = ['placed', 'confirmed', 'packed', 'out_for_delivery']
 
 const STATUS_STYLE: Record<OrderStatus, string> = {
@@ -153,6 +163,7 @@ export default function OrdersPage() {
   const [orders, setOrders] = useState<OrderRow[]>([])
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
+  const [showPlaced, setShowPlaced] = useState(Boolean(state?.placed))
   const [busyId, setBusyId] = useState('')
   const [cancelTarget, setCancelTarget] = useState<OrderRow | null>(null)
   const [cancelling, setCancelling] = useState(false)
@@ -173,7 +184,8 @@ const pendingCount = useLiveQuery(
 )
   const CACHE_KEY = `${ORDERS_CACHE_PREFIX}:${user?.id ?? 'none'}` // one cache per user
 
-  const load = useCallback(async () => {
+  // `silent` = a background refresh: it never touches the message on screen
+  const load = useCallback(async (silent = false): Promise<OrderRow[] | null> => {
     try {
       const [list, asked] = await Promise.all([
         loadOrders(),
@@ -181,8 +193,9 @@ const pendingCount = useLiveQuery(
       ])
       setOrders(list)
       if (asked) setRequests(asked)
-      setNotice('')
+      if (!silent) setNotice('')
       localStorage.setItem(CACHE_KEY, JSON.stringify(list))
+      return list
     } catch {
       try {
         const saved = localStorage.getItem(CACHE_KEY)
@@ -190,11 +203,14 @@ const pendingCount = useLiveQuery(
       } catch {
         /* ignore a broken cache */
       }
-      setNotice(
-        navigator.onLine
-          ? 'Could not load orders. Please try again.'
-          : "You're offline. Showing saved orders.",
-      )
+      if (!silent) {
+        setNotice(
+          navigator.onLine
+            ? 'Could not load orders. Please try again.'
+            : "You're offline. Showing saved orders.",
+        )
+      }
+      return null
     } finally {
       setLoading(false)
     }
@@ -217,15 +233,47 @@ useEffect(() => {
     return () => window.removeEventListener('online', onOnline)
   }, [load])
 
-  // While a request waits for the shop, check for its answer every 20 seconds.
-  const waitingForShop = Object.values(requests).some(r => r.status === 'pending')
+  // Keep the list current while the page is open: the shop may confirm, pack or answer a
+  // cancellation request at any moment. Live changes + a 15 second check + on returning to the tab.
   useEffect(() => {
-    if (!waitingForShop) return
-    const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && navigator.onLine) void load()
-    }, 20000)
-    return () => window.clearInterval(id)
-  }, [waitingForShop, load])
+    if (!user?.id) return
+    let timer: number | undefined
+    const refresh = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (navigator.onLine) void load(true)
+      }, 300)
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+
+    const channel = supabase
+      .channel(`my-orders-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'orders', filter: `user_id=eq.${user.id}` },
+        refresh,
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_cancel_requests' }, refresh)
+      .subscribe()
+    const poll = window.setInterval(onVisible, 15000)
+
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      window.clearInterval(poll)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', refresh)
+      void supabase.removeChannel(channel)
+    }
+  }, [user?.id, load])
+
+  // Messages clear themselves after a few seconds
+  useAutoClear(notice, setNotice, 8000)
+  useAutoClear(cancelMsg, setCancelMsg, 6000)
+  useAutoClear(showPlaced, setShowPlaced, 6000)
 
   async function onRequestCancel(reason: string) {
     const order = requestTarget
@@ -241,6 +289,7 @@ useEffect(() => {
       setRequestError(
         navigator.onLine ? (e as Error).message : 'Requesting a cancellation needs an internet connection.'
       )
+      void load(true) // the order may have moved on; show its real state
     } finally {
       setRequesting(false)
     }
@@ -300,7 +349,23 @@ useEffect(() => {
       setCancelMsg(message)
     } catch (e) {
       setCancelTarget(null)
-      setNotice(navigator.onLine ? (e as Error).message : 'Cancelling needs an internet connection.')
+      if (!navigator.onLine) {
+        setNotice('Cancelling needs an internet connection.')
+        return
+      }
+
+      // The shop may have confirmed the order while this page was open. Look again, then
+      // offer the right next step instead of a dead end.
+      const fresh = (await load(true))?.find(o => o.id === order.id)
+      if (fresh && (fresh.status === 'confirmed' || fresh.status === 'packed')) {
+        setNotice('The shop has just confirmed your order, so it needs their approval to cancel. You can send a request.')
+        setRequestError('')
+        setRequestTarget(fresh)
+      } else if (fresh && fresh.status !== 'placed') {
+        setNotice(`This order is now ${STATUS_LABEL[fresh.status].toLowerCase()} and can no longer be cancelled.`)
+      } else {
+        setNotice((e as Error).message)
+      }
     } finally {
       setCancelling(false)
     }
@@ -481,7 +546,7 @@ useEffect(() => {
         <p className="text-sm text-ink-soft">Track deliveries and reorder your favourites.</p>
       </div>
 
-      {state?.placed && (
+      {showPlaced && (
         <p role="status" className="rounded-xl bg-leaf-100 p-3 font-semibold text-leaf-700">
           Order placed. Thank you!
         </p>
