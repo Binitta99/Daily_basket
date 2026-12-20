@@ -2,10 +2,12 @@ import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { cn } from '../lib/cn'
 import { useAdminOrderAlerts } from '../lib/useAdminOrderAlerts'
+import { useLowStockAlerts } from '../lib/useLowStockAlerts'
 import { useRefundQueue } from '../lib/useRefundQueue'
 import AppHeader from './AppHeader'
 import AlertSettings from './admin/AlertSettings'
 import OrderAlertToasts from './OrderAlertToasts'
+import LowStockToasts from './LowStockToasts'
 
 const ADMIN_LINKS = [
   { to: '/admin', label: 'Dashboard', end: true },
@@ -21,6 +23,7 @@ const ADMIN_LINKS = [
 export default function AdminLayout() {
   const queue = useRefundQueue()
   const alerts = useAdminOrderAlerts()
+  const lowStock = useLowStockAlerts()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   // bumping the key reloads the page content (used when already on Orders)
@@ -30,6 +33,13 @@ export default function AdminLayout() {
     alerts.dismissAll()
     if (pathname === '/admin/orders') setReloadKey(k => k + 1)
     else navigate('/admin/orders')
+  }
+
+    function viewProducts() {
+    lowStock.dismissAll()
+    // already on Products: reload it so the new stock numbers show
+    if (pathname === '/admin/products') setReloadKey(k => k + 1)
+    else navigate('/admin/products')
   }
 
   return (
@@ -53,7 +63,9 @@ export default function AdminLayout() {
                   ? queue.count
                   : link.to === '/admin/orders'
                     ? alerts.cancelPending
-                    : 0
+                    : link.to === '/admin/products'
+                      ? lowStock.alerts.length
+                      : 0
 
               return (
                 <NavLink
@@ -70,7 +82,9 @@ export default function AdminLayout() {
                       aria-label={
                         link.to === '/admin/orders'
                           ? `${badge} cancellation ${badge === 1 ? 'request' : 'requests'}`
-                          : `${badge} pending`
+                          : link.to === '/admin/products'
+                            ? `${badge} low stock ${badge === 1 ? 'alert' : 'alerts'}`
+                            : `${badge} pending`
                       }
                       className="min-w-5 rounded-full bg-tomato-600 px-1.5 text-center text-xs font-bold leading-5 text-white"
                     >
@@ -87,6 +101,11 @@ export default function AdminLayout() {
         alerts={alerts.alerts}
         onView={viewOrders}
         onDismiss={alerts.dismiss}
+      />
+      <LowStockToasts
+        alerts={lowStock.alerts}
+        onView={viewProducts}
+        onDismiss={lowStock.dismiss}
       />
       <Outlet key={reloadKey} context={queue} />
     </div>
