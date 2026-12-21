@@ -211,9 +211,9 @@ export default function NotificationBell() {
                         {notification.title}
                       </p>
 
-                      <p className="mt-1 text-sm text-gray-600">
-                        {notification.message}
-                      </p>
+                     <p className="mt-1 text-sm text-gray-600">
+  {notification.message.replace(/\s#\d+/g, '')}
+</p>
 
                       <p className="mt-2 text-xs text-gray-400">
                         {new Date(notification.created_at).toLocaleString()}
