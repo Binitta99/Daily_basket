@@ -1,3 +1,4 @@
+
 import { cn } from '../lib/cn'
 import type { NewOrderAlert } from '../lib/useAdminOrderAlerts'
 
@@ -27,13 +28,15 @@ export default function OrderAlertToasts({ alerts, onView, onDismiss }: ToastsPr
           <p className="font-bold">
             {a.kind === 'cancel'
               ? `Cancellation request${a.orderNo ? ` #${a.orderNo}` : ''}`
-              : a.orderNo ? `New order #${a.orderNo}` : 'New order'}
+              : 'New order'}
           </p>
+
           <p className="text-sm text-ink-soft">
             {a.kind === 'cancel'
               ? `${a.customer} wants to cancel a confirmed order.`
               : `${a.customer} just placed an order.`}
           </p>
+
           <div className="mt-2 flex items-center gap-4">
             <button
               type="button"
@@ -42,6 +45,7 @@ export default function OrderAlertToasts({ alerts, onView, onDismiss }: ToastsPr
             >
               View orders
             </button>
+
             <button
               type="button"
               onClick={() => onDismiss(a.id)}
