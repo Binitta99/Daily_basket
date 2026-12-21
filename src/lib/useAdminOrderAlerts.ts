@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import {
@@ -46,15 +47,19 @@ const toAlert = (r: OrderRow): NewOrderAlert => ({
 // When the tab is in the background, also show a system notification.
 async function showSystemNotification(a: NewOrderAlert) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+
   const cancel = a.kind === 'cancel'
   const title = cancel
     ? `Cancellation request${a.orderNo ? ` #${a.orderNo}` : ''}`
-    : a.orderNo ? `New order #${a.orderNo}` : 'New order'
+    : 'New order'
+
   const body = cancel
     ? `${a.customer} wants to cancel a confirmed order.`
     : `${a.customer} placed an order.`
+
   try {
     const reg = await navigator.serviceWorker?.getRegistration()
+
     if (reg) {
       await reg.showNotification(title, {
         body,
@@ -65,7 +70,12 @@ async function showSystemNotification(a: NewOrderAlert) {
       })
       return
     }
-    new Notification(title, { body, icon: '/pwa-192x192.png', tag: `order-${a.id}` })
+
+    new Notification(title, {
+      body,
+      icon: '/pwa-192x192.png',
+      tag: `order-${a.id}`
+    })
   } catch {
     /* notifications are a bonus: never break the page */
   }
@@ -84,6 +94,7 @@ export function useAdminOrderAlerts() {
   const [soundReady, setSoundReady] = useState<boolean>(() => audioReady())
 
   const soundOnRef = useRef(soundOn)
+
   useEffect(() => {
     soundOnRef.current = soundOn
   })
@@ -98,19 +109,24 @@ export function useAdminOrderAlerts() {
   const announce = useCallback((rows: OrderRow[]) => {
     const fresh = rows.filter(r => !seen.current.has(r.id))
     if (fresh.length === 0) return
+
     fresh.forEach(r => seen.current.add(r.id))
-    if (!baseline.current) return // orders that already existed when the page opened
+    if (!baseline.current) return
 
     const list = fresh.map(toAlert)
     setAlerts(prev => [...list, ...prev].slice(0, MAX_ALERTS))
 
     if (soundOnRef.current) playOrderChime()
     navigator.vibrate?.([200, 100, 200])
-    if (document.visibilityState === 'hidden') void showSystemNotification(list[0])
+
+    if (document.visibilityState === 'hidden') {
+      void showSystemNotification(list[0])
+    }
   }, [])
 
   const poll = useCallback(async () => {
     const first = !baseline.current
+
     const { data, error } = await supabase
       .from('orders')
       .select('id, order_no, customer_name')
@@ -123,13 +139,15 @@ export function useAdminOrderAlerts() {
       baseline.current = true
       return
     }
+
     if (error || !data) return
     announce(data as OrderRow[])
   }, [announce])
 
-  // Open cancellation requests, newest first. Same idea as the order poll above.
+  // Open cancellation requests, newest first.
   const pollCancel = useCallback(async () => {
     const first = !cancelBaseline.current
+
     const { data, error, count } = await supabase
       .from('order_cancel_requests')
       .select('id, orders(order_no, customer_name)', { count: 'exact' })
@@ -137,7 +155,8 @@ export function useAdminOrderAlerts() {
       .order('created_at', { ascending: false })
       .limit(10)
 
-    if (error || !data) return // table missing or offline: order alerts keep working
+    if (error || !data) return
+
     setCancelPending(count ?? data.length)
     const rows = data as unknown as CancelRequestAlertRow[]
 
@@ -149,6 +168,7 @@ export function useAdminOrderAlerts() {
 
     const fresh = rows.filter(r => !seenCancel.current.has(r.id))
     if (fresh.length === 0) return
+
     fresh.forEach(r => seenCancel.current.add(r.id))
 
     const list = fresh.map(toCancelAlert)
@@ -156,7 +176,10 @@ export function useAdminOrderAlerts() {
 
     if (soundOnRef.current) playOrderChime()
     navigator.vibrate?.([200, 100, 200])
-    if (document.visibilityState === 'hidden') void showSystemNotification(list[0])
+
+    if (document.visibilityState === 'hidden') {
+      void showSystemNotification(list[0])
+    }
   }, [])
 
   useEffect(() => {
@@ -169,13 +192,16 @@ export function useAdminOrderAlerts() {
         void pollCancel()
       }
     }
+
     const onVisible = () => {
       if (document.visibilityState === 'visible') run()
     }
 
     const firstCancelPoll = window.setTimeout(() => void pollCancel(), 0)
+
     void poll().then(() => {
       if (!alive) return
+
       channel = supabase
         .channel('admin-new-orders')
         .on(
@@ -192,6 +218,7 @@ export function useAdminOrderAlerts() {
     })
 
     const timer = window.setInterval(run, POLL_MS)
+
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', run)
     window.addEventListener('online', run)
@@ -203,6 +230,7 @@ export function useAdminOrderAlerts() {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('focus', run)
       window.removeEventListener('online', run)
+
       if (channel) void supabase.removeChannel(channel)
     }
   }, [poll, pollCancel, announce])
@@ -213,24 +241,28 @@ export function useAdminOrderAlerts() {
       window.removeEventListener('pointerdown', unlock)
       window.removeEventListener('keydown', unlock)
     }
+
     const unlock = () => {
       void unlockAudio().then(ok => {
         setSoundReady(ok)
         if (ok) remove()
       })
     }
+
     window.addEventListener('pointerdown', unlock)
     window.addEventListener('keydown', unlock)
+
     return remove
   }, [])
 
   const setSoundOn = useCallback(async (on: boolean) => {
     setSoundEnabled(on)
     setSoundOnState(on)
+
     if (on) {
       const ok = await unlockAudio()
       setSoundReady(ok)
-      if (ok) playOrderChime(1) // let them hear what it sounds like
+      if (ok) playOrderChime(1)
     }
   }, [])
 
@@ -240,5 +272,13 @@ export function useAdminOrderAlerts() {
 
   const dismissAll = useCallback(() => setAlerts([]), [])
 
-  return { alerts, dismiss, dismissAll, soundOn, soundReady, setSoundOn, cancelPending }
+  return {
+    alerts,
+    dismiss,
+    dismissAll,
+    soundOn,
+    soundReady,
+    setSoundOn,
+    cancelPending
+  }
 }
