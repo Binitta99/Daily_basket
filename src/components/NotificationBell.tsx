@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from 'react'
-import { Bell, CheckCheck } from 'lucide-react'
+import { Bell, CheckCheck, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 interface Notification {
@@ -174,16 +174,27 @@ export default function NotificationBell() {
               </p>
             </div>
 
-            {unreadCount > 0 && (
+            <div className="flex items-center gap-2">
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void markAllAsRead()}
+                  className="flex items-center gap-1 text-xs font-medium text-green-700 hover:underline"
+                >
+                  <CheckCheck size={15} />
+                  Mark all read
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => void markAllAsRead()}
-                className="flex items-center gap-1 text-xs font-medium text-green-700 hover:underline"
+                onClick={() => setOpen(false)}
+                className="-mr-2 flex h-10 w-10 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+                aria-label="Close notifications"
               >
-                <CheckCheck size={15} />
-                Mark all read
+                <X size={18} />
               </button>
-            )}
+            </div>
           </div>
 
           <div className="max-h-96 overflow-y-auto">
