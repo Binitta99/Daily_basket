@@ -3,6 +3,7 @@ import { supabase } from './supabase'
 import { removeFromCart } from './cart'
 import { placeOrder, type PlaceOrderInput } from './Orders'
 import { isNetworkError } from './network'
+import { PAY_TEXT, settlePaidSessions } from './Payments'
 
 export { isNetworkError }
 
@@ -35,6 +36,11 @@ export async function syncQueuedOrders() {
       // another user's order: never send it from this account
       if (row.user_id && row.user_id !== uid) continue
       if (row.error) continue // failed for a real reason: wait for Retry or Discard
+      // hold the saved COD order if an online payment turns out to have succeeded
+      if (await settlePaidSessions()) {
+        await db.queuedOrders.update(row.id!, { error: PAY_TEXT.alreadyPaid })
+        continue
+      }
       try {
         await placeOrder(row.payload)
         await db.queuedOrders.delete(row.id!)

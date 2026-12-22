@@ -173,6 +173,7 @@ export const PAY_TEXT = {
   razorpayLabel: 'Razorpay (UPI, cards, netbanking)',
   codLabel: 'Cash on Delivery',
   offlineHint: 'Online payment needs internet',
+  alreadyPaid: 'Your earlier online payment has now created an order. Check My orders before ordering again.',
   loadFailed: "Couldn't open the payment window. Check your connection, or pay cash on delivery instead.",
   useCod: 'Use cash on delivery',
   starting: 'Starting payment…',
@@ -277,6 +278,17 @@ export async function loadPendingPayments(): Promise<PendingPayment[]> {
     reason: r.ret_reason,
     createdAt: r.ret_created_at
   }))
+}
+
+/** Turns any paid-but-unconfirmed session into its order. True if one was found. */
+export async function settlePaidSessions(): Promise<boolean> {
+  try {
+    const waiting = (await loadPendingPayments()).filter(p => p.state === 'confirming')
+    const results = await Promise.allSettled(waiting.map(p => reconcilePayment(p.sessionId)))
+    return results.some(r => r.status === 'fulfilled' && r.value.status === 'completed')
+  } catch {
+    return false // cannot check: do not block the order
+  }
 }
 
 const markPaid = (id: string, d: Details) =>

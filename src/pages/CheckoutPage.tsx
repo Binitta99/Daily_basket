@@ -20,6 +20,7 @@ import {
   createRazorpayOrder,
   PAY_TEXT,
   refundMessage,
+  settlePaidSessions,
   verifyRazorpayPayment
 } from '../lib/Payments'
 import { loadRazorpay, openRazorpayCheckout } from '../lib/razorpay'
@@ -143,8 +144,9 @@ export default function CheckoutPage() {
   // The payment server takes the cart or one product, so a multi-item reorder pays on delivery
   const onlineBlocked = reorderItems !== null
 
-  // Connection dropped: fall back to cash on delivery
-  if ((!online || onlineBlocked) && method === 'razorpay') setMethod('cod')
+  // Only a multi-item reorder forces cash on delivery. A dropped connection must
+  // not change the customer's choice, or an online order turns into a COD one.
+  if (onlineBlocked && method === 'razorpay') setMethod('cod')
 
   // Closing the page closes the Razorpay window
   useEffect(() => () => rzpRef.current?.close(), [])
@@ -344,6 +346,14 @@ export default function CheckoutPage() {
     try {
       if (!navigator.onLine) {
         await saveOffline()
+        return
+      }
+
+      // An earlier online payment may have gone through without us hearing of it
+      if (await settlePaidSessions()) {
+        await refresh()
+        setError(PAY_TEXT.alreadyPaid)
+        setBusy(false)
         return
       }
 
@@ -836,7 +846,7 @@ export default function CheckoutPage() {
       <button
         type="button"
         onClick={() => void submit()}
-        disabled={busy || !loaded}
+        disabled={busy || !loaded || (payNow && !online)}
         className="btn-primary"
       >
         {busy
