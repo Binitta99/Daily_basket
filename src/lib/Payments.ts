@@ -250,6 +250,10 @@ export const createRazorpayOrder = (req: CreateRazorpayOrderRequest) =>
 export const verifyRazorpayPayment = (req: RazorpayVerifyRequest) =>
   invokeEdge<RazorpayVerifyResponse>('razorpay-verify', req)
 
+/** Server asks Razorpay if a session was paid. Needs no response from the payment window. */
+export const reconcilePayment = (sessionId: string) =>
+  invokeEdge<RazorpayVerifyResponse>('razorpay-reconcile', { session_id: sessionId })
+
 export const cancelPaidOrder = (req: CancelPaidOrderRequest) =>
   invokeEdge<CancelPaidOrderResponse>('cancel-paid-order', req)
 

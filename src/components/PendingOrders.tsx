@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import { db } from '../lib/db'
 import { useAuth } from '../auth/useAuth'
+import { useCart } from '../lib/useCart'
 import { discardQueuedOrder, retryQueuedOrder } from '../lib/offlineQueue'
 import { pendingPaymentMessage } from '../lib/Payments'
 import { usePendingPayments } from '../lib/usePendingPayments'
@@ -14,7 +15,12 @@ interface Props {
 export default function PendingOrders({ onOrderAppeared }: Props) {
   const { user } = useAuth()
   const uid = user?.id
-  const payments = usePendingPayments(onOrderAppeared)
+  const { refresh } = useCart()
+  // the server removes paid items from the cart, so reload it too
+  const payments = usePendingPayments(() => {
+    void refresh()
+    onOrderAppeared?.()
+  })
   // only this user's queued orders (older rows without an owner are still shown)
   const rows = useLiveQuery(
     () => db.queuedOrders.toArray().then((all) => all.filter((r) => !r.user_id || r.user_id === uid)),

@@ -56,6 +56,10 @@ export async function createOrder(args: {
 export const fetchPayment = (paymentId: string) =>
   call<RazorpayPayment>(`/payments/${encodeURIComponent(paymentId)}`)
 
+/** Every payment attempt Razorpay has for one of its orders. */
+export const fetchOrderPayments = async (orderId: string) =>
+  (await call<{ items?: RazorpayPayment[] }>(`/orders/${encodeURIComponent(orderId)}/payments`)).items ?? []
+
 interface RefundList { items?: Array<{ id: string; status?: string }> }
 
 /** Idempotent: returns the existing refund id if the payment already has one. */

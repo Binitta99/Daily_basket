@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { loadPendingPayments } from './Payments'
+import { loadPendingPayments, reconcilePayment } from './Payments'
 import type { PendingPayment } from '../types/payments'
 
 const POLL_MS = 5000
+const RECONCILE_MS = 15000 // each check calls Razorpay, so do it less often
 
 const same = (a: PendingPayment[], b: PendingPayment[]) =>
   a.length === b.length &&
@@ -18,6 +19,7 @@ export function usePendingPayments(onOrderAppeared?: () => void) {
   const alive = useRef(true)
   const confirmingIds = useRef<Set<string>>(new Set())
   const appeared = useRef(onOrderAppeared)
+  const checkedAt = useRef(new Map<string, number>())
 
   useEffect(() => {
     appeared.current = onOrderAppeared
@@ -38,6 +40,16 @@ export function usePendingPayments(onOrderAppeared?: () => void) {
 
       setRows(prev => (same(prev, next) ? prev : next))
       if (orderAppeared) appeared.current?.()
+
+      // The payment window's answer may have been lost (network dropped), so
+      // ask the server to check with Razorpay. The next poll shows the result.
+      for (const id of confirmingIds.current) {
+        if (Date.now() - (checkedAt.current.get(id) ?? 0) < RECONCILE_MS) continue
+        checkedAt.current.set(id, Date.now())
+        void reconcilePayment(id).catch(() => {
+          /* try again on a later poll */
+        })
+      }
     } catch {
       /* offline or server error: keep what we have, try again later */
     } finally {
